@@ -24,8 +24,8 @@ when a key is set in both places.
 
 ## Commands
 
-`/start` membuka empat tombol dalam dua baris: **🆕 Terbaru**, **🔎 Cari**,
-**❓ Bantuan**, dan **🌐 Bahasa**. Perintah lainnya tersedia lewat menu perintah
+`/start` membuka **🆕 Terbaru**, **🔎 Cari**, **❓ Bantuan**, **🌐 Bahasa**,
+dan **🌙 Tarawih**. Perintah lainnya tersedia lewat menu perintah
 bawaan Telegram. Layar arsip dan katalog menyediakan **🏠 Menu**; layar detail
 juga punya **⬅️ Kembali** menuju daftar asal. Label mengikuti bahasa chat.
 
@@ -38,6 +38,7 @@ juga punya **⬅️ Kembali** menuju daftar asal. Label mengikuti bahasa chat.
 | /year [yyyy] | /year 2024 | telusuri per tahun/bulan |
 | /stat | /stat | statistik arsip |
 | /imaams | /imaams | katalog imam dan audio IMAAMS |
+| /taraweeh | /taraweeh | arsip Tarawih Makkah/Madinah → tahun Hijriah → audio |
 | /language | /language | pilih Indonesia atau English |
 | /status [id] | /status | lihat unduhan pada chat ini |
 | /cancel <id> | /cancel 12 | batalkan unduhan |
@@ -47,7 +48,8 @@ juga punya **⬅️ Kembali** menuju daftar asal. Label mengikuti bahasa chat.
 
 Bot juga mengaktifkan tombol **Menu** bawaan Telegram di sebelah kolom pesan
 pada chat privat. Tombol ini membuka daftar `/start`, `/latest`, `/search`,
-`/date`, `/year`, `/stat`, `/imaams`, `/language`, `/status`, `/cancel`, dan `/help`. Perintah yang
+`/date`, `/year`, `/stat`, `/imaams`, `/taraweeh`, `/language`, `/status`,
+`/cancel`, dan `/help`. Perintah yang
 memerlukan argumen tetap harus dilengkapi pengguna sebelum dikirim.
 Registrasi dilakukan saat startup dan `/start`; perubahan bahasa juga
 memperbarui deskripsi perintah untuk chat tersebut. Nama dan posisi tombol
@@ -68,13 +70,15 @@ bertahan setelah restart dan impor ulang. Direktori repository harus writable.
 ```
 /start
  ├─ 🆕 Terbaru  ── 🔎 Cari
- └─ ❓ Bantuan  ── 🌐 Bahasa
+ ├─ ❓ Bantuan  ── 🌐 Bahasa
+ └─ 🌙 Tarawih → Makkah/Madinah → tahun Hijriah → audio berhalaman
 
 Menu perintah Telegram
  ├─ /date     → tanggal atau bulan tertentu
  ├─ /year     → tahun → bulan → rekaman berhalaman
  ├─ /stat     → jumlah, jenis media, periode, dan waktu pembaruan
  ├─ /imaams   → imam → audio berhalaman
+ ├─ /taraweeh → Makkah/Madinah → tahun Hijriah → audio berhalaman
  └─ /status, /cancel, /help, /language, /latest, /search, /start
 ```
 
@@ -122,6 +126,34 @@ sudah tersimpan tetap dapat dipakai. Worker metadata terpisah dari polling
 dan antrean unduhan.
 Refresh ini tidak bergantung pada `DB_UPDATE_TIME`. Direktori repository
 harus writable; tidak ada env baru atau perubahan startup yang diperlukan.
+
+## Taraweeh — `/taraweeh`
+
+Buka **🌙 Tarawih** pada menu utama atau ketik `/taraweeh`. Pilih **Makkah ·
+Masjid Al Haram** atau **Madinah · Masjid An Nabawi**, lalu tahun Hijriah dan
+rekaman. Daftar tahun diurutkan dari terbaru, sepuluh tahun per halaman. Daftar
+track menampilkan lima rekaman per halaman, dengan judul sebagai tautan audio
+asli dan tombol **⬇️ Unduh** untuk mengirimnya ke chat yang sama. **🔗 Sumber**
+membuka koleksi Archive.org; **⬅️ Daftar tahun** kembali ke halaman tahun asal,
+**⬅️ Daftar masjid** kembali ke pilihan masjid, dan **🏠 Menu** ke menu utama.
+
+Daftar kurasi mengikuti dua kelompok tautan Taraweeh pada
+[Haramain.info](http://www.haramain.info/): 39 koleksi Makkah (1407–1447 H,
+tanpa 1410–1411) dan 37 koleksi Madinah (1410–1447 H, tanpa 1414). Tahun yang
+tidak ditautkan tidak ditambahkan. Koleksi 1441 H ditandai **Tarawih + Tahajud**.
+Identifier sumber disimpan persis, termasuk perbedaan ejaan dan akhiran arsip
+lama, di [katalog Taraweeh](<../bot/taraweeh.py>). Penambahan tahun setelah 1447 H
+memerlukan pembaruan daftar kurasi tersebut.
+
+Judul, nama file, dan jumlah audio mengikuti metadata Archive.org; sebagian
+koleksi lama juga memuat doa. Katalog ini terpisah dari posting harian dan
+`archive.db`. Metadata tersimpan di `taraweeh-cache.db` pada root repository:
+cache segar berlaku enam jam, dan cache lama tetap dipakai bila jaringan gagal.
+Taraweeh dan IMAAMS berbagi worker metadata dengan antrean terbatas, terpisah
+dari polling dan unduhan. Respons lama diabaikan setelah berpindah layar.
+Kegagalan tanpa cache menampilkan **🔄 Coba lagi** ke halaman audio yang sama.
+Tombol unduh mengikuti batas chat, masa berlaku 15 menit, dan konfigurasi MTProto
+yang sama dengan unduhan arsip. Tidak ada environment variable baru.
 
 ## Download dari hasil arsip
 

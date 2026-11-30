@@ -31,15 +31,15 @@ class UiConsistencyTests(unittest.TestCase):
         self.assertEqual(api.call_args.args[1], 'sendMessage')
         return api.call_args.args[2]
 
-    def test_menu_help_and_language_are_localized_with_four_start_buttons(self):
+    def test_menu_help_and_language_are_localized_with_taraweeh_entry(self):
         expected = {
             'en': {'heading': 'Haramain media archive',
-                   'menu': ['🆕 Latest', '🔎 Search', '❓ Help', '🌐 Language'],
+                   'menu': ['🆕 Latest', '🔎 Search', '❓ Help', '🌐 Language', '🌙 Taraweeh'],
                    'help': ['*Help*', '*Browse the archive*', '*Quran recitations*',
                             '*Downloads*', '*Preferences*', 'Back', 'Next'],
                    'language': '*Language*', 'instruction': 'Choose your language.'},
             'id': {'heading': 'Arsip media Haramain',
-                   'menu': ['🆕 Terbaru', '🔎 Cari', '❓ Bantuan', '🌐 Bahasa'],
+                   'menu': ['🆕 Terbaru', '🔎 Cari', '❓ Bantuan', '🌐 Bahasa', '🌙 Tarawih'],
                    'help': ['*Bantuan*', '*Telusuri arsip*', '*Tilawah Al-Qur\'an*',
                             '*Unduhan*', '*Pengaturan*', 'Kembali', 'Lanjut'],
                    'language': '*Bahasa*', 'instruction': 'Pilih bahasa yang ingin digunakan.'},
@@ -50,19 +50,19 @@ class UiConsistencyTests(unittest.TestCase):
                 db.stats.return_value = ((2, 2, 2025, 2026), {})
                 menu = self.screen('/start', code, db)
                 rows = menu['reply_markup']['inline_keyboard']
-                self.assertEqual([len(row) for row in rows], [2, 2])
+                self.assertEqual([len(row) for row in rows], [2, 2, 1])
                 self.assertEqual([button['text'] for button in self.buttons(menu['reply_markup'])],
                                  copy['menu'])
                 self.assertEqual([button['callback_data']
                                   for button in self.buttons(menu['reply_markup'])],
-                                 ['c:latest', 'c:search', 'c:help', 'c:language'])
+                                 ['c:latest', 'c:search', 'c:help', 'c:language', 'tw:home'])
                 self.assertIn(copy['heading'], menu['text'])
                 self.assertNotIn('imaams', str(menu['reply_markup']).lower())
                 help_screen = self.screen('/help', code, db)
                 for fragment in copy['help']:
                     self.assertIn(fragment, help_screen['text'])
                 for command in ('/start', '/latest', '/search', '/date', '/year', '/stat',
-                                '/imaams', '/status', '/cancel', '/language'):
+                                '/imaams', '/taraweeh', '/status', '/cancel', '/language'):
                     self.assertIn(command, help_screen['text'])
                 self.assertEqual([button['callback_data']
                                   for button in self.buttons(help_screen['reply_markup'])],

@@ -8,6 +8,7 @@ Commands:
     /search <word...>    search file names/slugs
     /year <yyyy>         per-year summary
     /stat                archive statistics
+    /taraweeh            Makkah and Madinah Taraweeh audio by Hijri year
     Archive results include download buttons.
 
 `/date` and `/search` results are paged (PAGE_SIZE per message) with inline
@@ -41,7 +42,8 @@ from bot.i18n import Preferences, language, translate, localize_markup
 from bot.commands import configure_menu
 from bot.ui import HOME, compact_text
 from bot.imaams import ImaamsCatalog
-from bot import imaams_ui
+from bot.taraweeh import TaraweehCatalog
+from bot import imaams_ui, taraweeh_ui
 from bot.update import refresh_if_stale, run_update
 
 preferences = Preferences()
@@ -108,8 +110,10 @@ def _configure_menu(token, **options):
 HERE = Path(__file__).resolve().parents[1]
 VIEW_TTL = 900  # seconds a result message's buttons keep working
 _LEECH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="leech")
-# Metadata requests use a separate bounded worker, never the polling thread.
+# Both Archive.org catalogs share a bounded worker and per-message generations.
+# Slow metadata requests must never block polling or overwrite a newer screen.
 imaams_catalog = None
+taraweeh_catalog = None
 _IMAAMS_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imaams")
 _IMAAMS_SLOTS = threading.BoundedSemaphore(4)
 _IMAAMS_GENERATIONS = {}
@@ -155,18 +159,38 @@ def _send_imaams(token, chat, data, edit_of=None, generation=None):
         _push(token, chat, text, markup, edit_of=edit_of, plain=True)
 
 
-def _queue_imaams(token, chat, data, edit_of):
+def _send_taraweeh(token, chat, data, edit_of=None, generation=None):
+    if generation is not None and _imaams_generation(chat, edit_of) != generation:
+        return
+    global taraweeh_catalog
+    try:
+        if data.startswith("tw:f:") and taraweeh_catalog is None:
+            taraweeh_catalog = TaraweehCatalog(HERE / "taraweeh-cache.db")
+        rendered = taraweeh_ui.render(
+            data, taraweeh_catalog, lambda rows: _remember_downloads(rows, chat)
+        )
+    except Exception as exc:
+        print(f"taraweeh catalog error: {type(exc).__name__}", flush=True)
+        rendered = taraweeh_ui.unavailable(data)
+    if rendered is not None:
+        if generation is not None and _imaams_generation(chat, edit_of) != generation:
+            return
+        text, markup = rendered
+        _push(token, chat, text, markup, edit_of=edit_of, plain=True)
+
+
+def _queue_catalog(token, chat, data, edit_of, sender, ui):
     generation = _invalidate_imaams(chat, edit_of)
     if not _IMAAMS_SLOTS.acquire(blocking=False):
-        text, markup = imaams_ui.unavailable(data, busy=True)
+        text, markup = ui.unavailable(data, busy=True)
         _push(token, chat, text, markup, edit_of=edit_of, plain=True)
         return
 
     def work():
         try:
-            _send_imaams(token, chat, data, edit_of, generation)
+            sender(token, chat, data, edit_of, generation)
         except Exception as exc:
-            print(f"imaams send error: {type(exc).__name__}", flush=True)
+            print(f"archive catalog send error: {type(exc).__name__}", flush=True)
         finally:
             _IMAAMS_SLOTS.release()
 
@@ -174,8 +198,16 @@ def _queue_imaams(token, chat, data, edit_of):
         _IMAAMS_EXECUTOR.submit(copy_context().run, work)
     except Exception:
         _IMAAMS_SLOTS.release()
-        text, markup = imaams_ui.unavailable(data)
+        text, markup = ui.unavailable(data)
         _push(token, chat, text, markup, edit_of=edit_of, plain=True)
+
+
+def _queue_imaams(token, chat, data, edit_of):
+    _queue_catalog(token, chat, data, edit_of, _send_imaams, imaams_ui)
+
+
+def _queue_taraweeh(token, chat, data, edit_of):
+    _queue_catalog(token, chat, data, edit_of, _send_taraweeh, taraweeh_ui)
 
 
 def fmt_count(n):
@@ -233,7 +265,7 @@ def _grid(items, per_row=3, extra=()):
 
 
 def menu_markup():
-    """Keep /start focused on four actions; other commands use Telegram's menu."""
+    """Show the primary actions and a direct entry to the Taraweeh archive."""
     return _mk(
         [
             [
@@ -244,6 +276,7 @@ def menu_markup():
                 {"text": "❓ Help", "callback_data": "c:help"},
                 {"text": "🌐 Language", "callback_data": "c:language"},
             ],
+            [{"text": "🌙 Taraweeh", "callback_data": "tw:home"}],
         ]
     )
 
@@ -544,6 +577,18 @@ def _handle_callback(cb, db, token):
             pass
         return
 
+    if data.startswith("tw:"):
+        if data == "tw:x":
+            answer()
+            return
+        answer()
+        if data.startswith("tw:f:"):
+            _queue_taraweeh(token, chat, data, edit_of=message_id)
+        else:
+            _invalidate_imaams(chat, message_id)
+            _send_taraweeh(token, chat, data, edit_of=message_id)
+        return
+
     if data.startswith("im:"):
         if data == "im:x":
             answer()
@@ -636,6 +681,7 @@ def _handle_callback(cb, db, token):
         return
 
     if data in ("lang:en", "lang:id"):
+        _invalidate_imaams(chat, message_id)
         code = data.split(":")[1]
         preferences.set(chat, code)
         language.set(code)
@@ -651,12 +697,10 @@ def _handle_callback(cb, db, token):
         return
 
     if data.startswith("c:"):
-        if data == "c:menu":
-            # A slow reciter request must not overwrite the menu after leaving it.
-            _invalidate_imaams(chat, message_id)
         if data == "c:x":  # the page-counter button
             answer()
             return
+        _invalidate_imaams(chat, message_id)
         if data.startswith("c:m:"):  # c:m:Y:M -> first page of a month
             _, _, y, m = data.split(":")
             answer()
@@ -772,7 +816,8 @@ def help_text():
         "• `/year [yyyy]` — browse years and months\n"
         "• `/stat` — archive statistics\n\n"
         "*Quran recitations*\n"
-        "• `/imaams` — browse reciters and audio\n\n"
+        "• `/imaams` — browse reciters and audio\n"
+        "• `/taraweeh` — browse Taraweeh audio by mosque and Hijri year\n\n"
         "*Downloads*\n"
         "Select a recording, then tap Download to receive it in this chat.\n"
         "• `/status [id]` — view downloads in this chat\n"
@@ -885,6 +930,8 @@ def _handle_update(upd, db, token):
         _push(token, chat, out[0], out[1])
     elif cmd == "/imaams":
         _send_imaams(token, chat, "imaams")
+    elif cmd == "/taraweeh":
+        _send_taraweeh(token, chat, "tw:home")
     else:
         send(token, chat, "Unknown command. Use /help for the list.")
 

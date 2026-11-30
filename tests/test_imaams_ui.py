@@ -41,17 +41,17 @@ class ImaamsUiTests(unittest.TestCase):
         return {'id': 'cb', 'data': data,
                 'message': {'message_id': 4, 'chat': {'id': 2}}}
 
-    def test_help_mentions_imaams_without_changing_start(self):
+    def test_help_mentions_imaams(self):
         self.assertIn('/imaams', app.help_text())
 
-    def test_native_menu_registers_only_imaams_once_and_start_is_unchanged(self):
+    def test_native_menu_registers_imaams_once_without_inline_reciter_entry(self):
         commands = [c['command'] for c in command_list('id')]
         self.assertEqual(commands.count('imaams'), 1)
         self.assertNotIn('reciter', commands)
         rows = app.menu_markup()['inline_keyboard']
-        self.assertEqual([len(row) for row in rows], [2, 2])
+        self.assertEqual([len(row) for row in rows], [2, 2, 1])
         self.assertEqual([[button['callback_data'] for button in row] for row in rows],
-                         [['c:latest', 'c:search'], ['c:help', 'c:language']])
+                         [['c:latest', 'c:search'], ['c:help', 'c:language'], ['tw:home']])
         self.assertNotIn('imaams', str(rows).lower())
 
     def test_imaams_command_shows_paginated_reciter_list(self):

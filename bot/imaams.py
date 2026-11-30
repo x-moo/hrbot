@@ -78,7 +78,7 @@ def archive_download_url(identifier, filename):
 def _fetch_metadata(identifier):
     request = urllib.request.Request(
         f"https://archive.org/metadata/{urllib.parse.quote(identifier, safe='')}",
-        headers={"User-Agent": "haramain-bot/imaams"})
+        headers={"User-Agent": "haramain-bot/archive"})
     with urllib.request.urlopen(request, timeout=30) as response:
         body = response.read(_MAX_METADATA_BYTES + 1)
         if len(body) > _MAX_METADATA_BYTES:
@@ -86,10 +86,11 @@ def _fetch_metadata(identifier):
         return json.loads(body.decode("utf-8"))
 
 
-class ImaamsCatalog:
-    """Separate SQLite metadata cache; stale data survives bounded API outages."""
-    def __init__(self, cache_path, fetcher=None):
+class ArchiveAudioCatalog:
+    """Allowlisted Archive.org metadata cache with stale-data fallback."""
+    def __init__(self, cache_path, identifiers, fetcher=None):
         self.path = Path(cache_path)
+        self.identifiers = frozenset(identifiers)
         self.fetcher = fetcher or _fetch_metadata
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -97,8 +98,8 @@ class ImaamsCatalog:
             db.execute("CREATE TABLE IF NOT EXISTS retries (identifier TEXT PRIMARY KEY, retry_after REAL NOT NULL)")
 
     def metadata(self, identifier, max_age=_CACHE_TTL):
-        if identifier not in RECITER_BY_ID:
-            raise ValueError("unknown reciter")
+        if identifier not in self.identifiers:
+            raise ValueError("unknown Archive.org item")
         with closing(sqlite3.connect(self.path)) as db, db:
             row = db.execute(
                 "SELECT payload, fetched "
@@ -158,8 +159,8 @@ class ImaamsCatalog:
 
     def cached_files(self, identifier, max_age=_CACHE_TTL):
         """Return cached audio metadata only when its age is within max_age."""
-        if identifier not in RECITER_BY_ID:
-            raise ValueError("unknown reciter")
+        if identifier not in self.identifiers:
+            raise ValueError("unknown Archive.org item")
         with closing(sqlite3.connect(self.path)) as db, db:
             row = db.execute(
                 "SELECT payload, fetched "
@@ -205,3 +206,10 @@ class ImaamsCatalog:
                 number = int(match.group()) if match and len(match.group()) <= 9 else math.inf
             return number, item["name"]
         return sorted(files, key=order)
+
+
+class ImaamsCatalog(ArchiveAudioCatalog):
+    """Archive.org catalog restricted to the curated IMAAMS reciters."""
+
+    def __init__(self, cache_path, fetcher=None):
+        super().__init__(cache_path, RECITER_BY_ID, fetcher=fetcher)

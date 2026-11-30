@@ -93,6 +93,22 @@ command menu, not the `/start` screen. Metadata is cached separately in
 `imaams-cache.db`; no Archive.org API key or new environment variable is needed.
 See [the bot guide](docs/BOT.md#quran-recitations-imaams) for cache and navigation details.
 
+## Taraweeh archives
+
+Use **🌙 Taraweeh** (**Tarawih** in Indonesian) from `/start`, or `/taraweeh`,
+then choose Makkah or Madinah → Hijri year → audio track. The curated list
+contains 39 Makkah collections (1407–1447 H, excluding 1410–1411) and 37 Madinah
+collections (1410–1447 H, excluding 1414), matching the links on
+[Haramain.info](http://www.haramain.info/). The 1441 H collections include
+Taraweeh and Tahajjud. Track titles, filenames, and counts come from Archive.org;
+legacy collections can include extra recordings such as Dua E Qunoot.
+
+Audio pages have five tracks with original links and **Download** buttons using
+the existing download queue. Metadata is loaded on demand in a bounded worker and
+cached for six hours in `taraweeh-cache.db`; cached data remains usable during
+Archive.org outages. No additional configuration or API key is needed.
+See [the bot guide](docs/BOT.md#taraweeh--taraweeh) for navigation details.
+
 ## Development
 
 ```bash
