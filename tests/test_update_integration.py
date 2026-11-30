@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -13,6 +14,15 @@ CACHE.mkdir(exist_ok=True)
 
 
 class UpdateIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(dir=CACHE)
+        self.addCleanup(temporary.cleanup)
+        self.status_path = Path(temporary.name) / ".update-status.json"
+        # Exercise real status writes without touching checkout diagnostics.
+        status_path = patch.object(update, "_status_path", return_value=self.status_path)
+        status_path.start()
+        self.addCleanup(status_path.stop)
+
     def test_custom_paths_and_interpreter_are_shared_by_pipeline_and_import(self):
         with (
             patch.dict(
@@ -32,6 +42,8 @@ class UpdateIntegrationTests(unittest.TestCase):
         self.assertIn(str(ROOT / "data/custom.db"), calls[-1].args[0])
         self.assertIn(str(ROOT / "custom-dump"), calls[-1].args[0])
         self.assertTrue(all(call.kwargs["lock_fd"] == lock_fd for call in calls))
+        status = json.loads(self.status_path.read_text(encoding="utf-8"))
+        self.assertEqual((status["state"], status["stage"]), ("running", "verify"))
 
     def test_startup_calls_the_scheduled_callback(self):
         db = Mock()
@@ -116,6 +128,9 @@ class UpdateIntegrationTests(unittest.TestCase):
                 os.chdir(previous)
             archive.assert_called_once_with(str(db_path))
             self.assertEqual(run.call_args.args[0][-2:], ["--db", str(db_path)])
+            status = json.loads(self.status_path.read_text(encoding="utf-8"))
+            self.assertEqual((status["state"], status["stage"]), ("succeeded", "complete"))
+            self.assertIn("last_success", status)
 
     @staticmethod
     def _fake_python(root):
