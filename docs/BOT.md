@@ -17,7 +17,7 @@ pip install -r requirements.txt
 # 1. start: harvests the archive if the DB is missing, then runs in foreground
 cp .env.example .env
 nano .env          # BOT_TOKEN=... (daily refresh defaults to 03:00 UTC)
-bash start.sh      # (or: python3 bot.py directly, once archive.db exists)
+bash start.sh      # (or: python3 -m bot.app directly, once archive.db exists)
 ```
 `.env` is loaded from next to the script (or cwd). Real env vars win
 when a key is set in both places.
@@ -178,7 +178,7 @@ yang sama dalam satu chat ditolak selama masih aktif atau menunggu. Fase
 upload tetap satu per satu. Folder setiap job unik, dan slot dibersihkan
 walaupun pesan notifikasi terakhir gagal. Antrean tidak persisten setelah restart.
 Upload membutuhkan TELEGRAM_API, TELEGRAM_HASH dan BOT_TOKEN/USER_SESSION_STRING.
-Standalone `python3 leech.py <url>` tetap tersedia untuk operator server.
+Standalone `python3 -m leech.cli <url>` tetap tersedia untuk operator server.
 
 Setiap job memiliki state queued/downloading/waiting_upload/uploading dan status
 terminal succeeded/failed/cancelled. Di UI, status ditulis sesuai bahasa chat,
@@ -233,8 +233,8 @@ schema is a startup error.
 At startup, catch-up runs in the maintenance worker when `meta.built` is before
 the most recent daily schedule, or when the import is at least
 `DB_UPDATE_MAX_AGE_HOURS` old (default 24). Setting max age to `0` disables
-startup catch-up only. New timestamps are UTC with an offset; legacy naive
-import timestamps are interpreted as UTC.
+startup catch-up only. Import timestamps must include an explicit timezone;
+naive or malformed timestamps require a refresh.
 
 A failed refresh retries after `DB_UPDATE_RETRY_SEC` (default 300 seconds),
 then exponential backoff up to one hour. It does not kill polling or erase the

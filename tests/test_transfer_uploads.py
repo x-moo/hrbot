@@ -7,6 +7,17 @@ from leech import cli
 
 
 class TransferUploadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_floodwait_uses_current_value_including_zero(self):
+        for seconds in (0, 1, 60):
+            with self.subTest(seconds=seconds):
+                client = SimpleNamespace(send_audio=AsyncMock(side_effect=[
+                    cli.FloodWait(seconds), SimpleNamespace(id=42)]))
+                with patch.object(cli.asyncio, 'sleep', new=AsyncMock()) as sleep:
+                    result = await cli.upload(client, 7, 'file.mp3')
+                self.assertEqual(result.id, 42)
+                self.assertEqual(client.send_audio.await_count, 2)
+                sleep.assert_awaited_once_with(seconds + 3)
+
     async def test_repeated_floodwait_stops_after_three_retries(self):
         client = SimpleNamespace(send_audio=AsyncMock(side_effect=[
             cli.FloodWait(1), cli.FloodWait(1), cli.FloodWait(1), cli.FloodWait(1),

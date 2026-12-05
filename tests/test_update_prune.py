@@ -36,7 +36,7 @@ class PruneTests(unittest.TestCase):
         values = {
             "DB_PATH": str(self.db),
             "WORK": str(self.work),
-            "OUT": str(self.dump),
+            "DUMP": str(self.dump),
         }
         values.update(extra)
         return patch.dict(os.environ, values, clear=True)
@@ -126,7 +126,7 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(lines, [])
 
     def test_refuses_the_checkout_root(self):
-        lines = self._prune(WORK=str(self.root), OUT=str(self.root))
+        lines = self._prune(WORK=str(self.root), DUMP=str(self.root))
         self.assertTrue(self.root.is_dir())
         self.assertTrue(self.db.is_file())
         self.assertTrue(any("kept" in line for line in lines))
@@ -156,7 +156,7 @@ class PruneTests(unittest.TestCase):
         self.assertTrue((real / "payload.bin").is_file())
 
     def test_same_directory_for_work_and_dump_is_removed_once(self):
-        lines = self._prune(WORK=str(self.work), OUT=str(self.work))
+        lines = self._prune(WORK=str(self.work), DUMP=str(self.work))
         self.assertFalse(self.work.exists())
         self.assertEqual(len([line for line in lines if "removed" in line]), 1)
 
@@ -168,7 +168,7 @@ class PruneTests(unittest.TestCase):
         self.assertFalse(self.work.exists())
 
     def test_relative_paths_resolve_against_the_checkout(self):
-        self._prune(WORK="work", OUT="haramain")
+        self._prune(WORK="work", DUMP="haramain")
         self.assertFalse(self.work.exists())
         self.assertFalse(self.dump.exists())
 

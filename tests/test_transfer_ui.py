@@ -20,7 +20,7 @@ def locale(code):
 
 class TransferUiTests(unittest.TestCase):
     def setUp(self):
-        self.registry = JobRegistry()
+        self.registry = JobRegistry(capacity=10)
         self.api = Mock(return_value={'message_id': 3})
         self.notify = Mock()
         self.service = DownloadService(
@@ -159,31 +159,32 @@ class TransferUiTests(unittest.TestCase):
         self.notify.assert_called_once()
 
     def test_queued_cancel_worker_keeps_the_request_language(self):
-        executor, runner = Mock(), Mock()
+        from leech import cli
+        executor = Mock()
         self.service.executor = lambda: executor
         with locale('en'):
             _, started = self.service.start(
                 'token', 8, 'https://example/cancel.mp3', None, None, None,
-                False, False, runner=runner)
+                False, False)
             self.service.cancel(2, chat=8)
         self.assertTrue(started)
         # A worker's ambient/default language must not choose the receipt language.
-        with locale('id'):
+        with locale('id'), patch.object(cli, 'run_leech_sync') as transfer:
             executor.submit.call_args.args[0]()
-        runner.assert_not_called()
+        transfer.assert_not_called()
         self.assertEqual(self.notify.call_args.args[2], ['🚫 #2 · Cancelled'])
         self.assertTrue(self.registry.get(2, chat=8).finalized)
 
     def test_worker_error_receipt_keeps_the_originating_language(self):
         executor = Mock()
         self.service.executor = lambda: executor
-        runner = Mock(side_effect=RuntimeError('internal path'))
         with locale('en'):
             self.service.start('token', 8, 'https://example/fail.mp3', None,
-                               None, None, False, False, runner=runner)
-        with locale('id'):
+                               None, None, False, False)
+        with locale('id'), patch.object(
+                self.service, 'run', side_effect=RuntimeError('internal path')) as worker:
             executor.submit.call_args.args[0]()
-        runner.assert_called_once()
+        worker.assert_called_once_with(self.registry.get(2, chat=8))
         self.assertEqual(self.notify.call_args.args[2], [
             '❌ #2 · Failed', 'Download failed. Please try again later.'])
         self.assertTrue(self.registry.get(2, chat=8).finalized)
@@ -213,7 +214,6 @@ class TransferUiTests(unittest.TestCase):
         from bot import app, telegram
         for code in ('id', 'en'):
             with self.subTest(code=code), locale(code), \
-                    patch.object(app, '_DL_POOL', {}), \
                     patch.object(app, '_DOWNLOAD_SERVICE', None), \
                     patch.object(app, 'tg_call', Mock()), \
                     patch.object(telegram, '_send_one') as sent:
@@ -234,7 +234,6 @@ class TransferUiTests(unittest.TestCase):
         from bot import app, telegram
         for code in ('id', 'en'):
             with self.subTest(code=code), locale(code), \
-                    patch.object(app, '_DL_POOL', {}), \
                     patch.object(app, '_DOWNLOAD_SERVICE', None), \
                     patch.object(app, 'tg_call', Mock()), \
                     patch.object(telegram, '_send_one') as sent:

@@ -16,7 +16,7 @@ class DownloadCardTests(unittest.TestCase):
     def setUp(self):
         context = language.set('id')
         self.addCleanup(language.reset, context)
-        self.registry = JobRegistry()
+        self.registry = JobRegistry(capacity=10)
         self.api = Mock(return_value={"message_id": 3})
         self.notify = Mock()
         self.card = Mock()

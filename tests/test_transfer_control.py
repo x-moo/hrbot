@@ -1,5 +1,7 @@
 """Transfer-scoped control without credentials or network access."""
 import importlib.util
+import contextlib
+import io
 import threading
 import unittest
 
@@ -23,13 +25,16 @@ class TransferControlTests(unittest.TestCase):
                     check_cancelled()
         check_cancelled()  # Context restoration must not cancel the next job.
 
-    def test_cli_help_describes_python_streaming_and_ignored_jobs(self):
+    def test_cli_exposes_only_effective_streaming_options(self):
         from leech.cli import build_parser
-        help_text = build_parser().format_help()
+        parser = build_parser()
+        help_text = parser.format_help()
         self.assertIn('Python streaming', help_text)
-        self.assertIn('compatibility', help_text)
-        self.assertIn('ignored', help_text)
+        self.assertNotIn('--jobs', help_text)
         self.assertNotIn('aria2c connections', help_text)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            parser.parse_args(['https://example.org/a.mp3', '--jobs', '4'])
+        self.assertEqual(error.exception.code, 2)
 
     def test_stage_callback_is_inherited_normalized_and_restored(self):
         from leech import control

@@ -24,6 +24,7 @@ Config (.env next to the script, or env vars):
 """
 
 import itertools
+import math
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context, ContextVar
@@ -40,6 +41,8 @@ from config import load_env
 from bot.telegram import NO_PREVIEW, TgError, tg_call, send, send_long
 from bot.i18n import Preferences, language, translate, localize_markup
 from bot.commands import configure_menu
+from bot.downloads import DownloadService, escape_markdown, prune_downloads
+from bot.jobs import JobRegistry
 from bot.ui import HOME, compact_text
 from bot.imaams import ImaamsCatalog
 from bot.taraweeh import TaraweehCatalog
@@ -66,12 +69,20 @@ def _remember_downloads(rows, chat):
             key = secrets.token_urlsafe(12)
             _DOWNLOADS[key] = {
                 "chat": chat,
-                "url": row["url"],
                 "row": dict(row),
                 "expires": now + VIEW_TTL,
             }
             keys.append(key)
     return keys
+
+
+def _recall_download(key, chat):
+    """Return a live snapshot only to its originating chat."""
+    with _DOWNLOAD_LOCK:
+        item = _DOWNLOADS.get(key)
+        if item and item["chat"] == chat and item["expires"] >= time.time():
+            return item
+    return None
 
 
 def _download_rows(rows, chat):
@@ -99,10 +110,11 @@ def _configure_menu(token, **options):
         return
     try:
         configure_menu(token, tg_call, **options)
+        now = time.monotonic()
         for cached in list(_MENU_CACHE):
-            if cached[:2] == key[:2]:
+            if _MENU_CACHE[cached] <= now or cached[:2] == key[:2]:
                 del _MENU_CACHE[cached]
-        _MENU_CACHE[key] = time.monotonic() + 3600
+        _MENU_CACHE[key] = now + 3600
     except (TgError, RuntimeError) as error:
         print(f"command menu setup failed: {error}", flush=True)
 
@@ -140,18 +152,10 @@ def _invalidate_imaams(chat, message_id):
 
 
 def _catalog_database_path():
-    """Share the configured archive database and migrate older cache files."""
-    from config import Settings, load_env
-    from bot.imaams import RECITER_BY_ID, migrate_legacy_caches
-    from bot.taraweeh import TARAWEEH_BY_ID
+    """Use the configured archive database for both audio catalogs."""
+    from config import load_settings
 
-    load_env(HERE)
-    database = Settings.from_env(root=HERE).db_path
-    migrate_legacy_caches(database, (
-        (HERE / "imaams-cache.db", RECITER_BY_ID),
-        (HERE / "taraweeh-cache.db", TARAWEEH_BY_ID),
-    ))
-    return database
+    return load_settings(HERE).db_path
 
 
 def _send_imaams(token, chat, data, edit_of=None, generation=None):
@@ -296,16 +300,16 @@ def menu_markup():
     )
 
 
-def years_markup(db, more_rows=()):
+def years_markup(years, more_rows=()):
     """One button per year (newest first), 3 per row."""
     items = [
         {"text": f"{y} ({fmt_count(n)})", "callback_data": f"c:y:{y}"}
-        for y, n in db.years()
+        for y, n in years
     ]
     return _grid(items, 3, (*more_rows, [HOME]))
 
 
-def months_markup(db, y, extra=()):
+def months_markup(months, y, extra=()):
     """One button per month of `y`, 3 per row."""
     names = (
         "Jan",
@@ -323,14 +327,14 @@ def months_markup(db, y, extra=()):
     )
     items = [
         {"text": f"{names[m - 1]} ({fmt_count(n)})", "callback_data": f"c:m:{y}:{m}"}
-        for m, n in db.months_of(y)
+        for m, n in months
     ]
     return _grid(
         items, 3, (*extra, [{"text": "⬅️ Years", "callback_data": "c:years"}, HOME])
     )
 
 
-def _render(spec, page, db):
+def _render(spec, page, db, initial=None):
     """-> (markdown text, reply_markup or None) for one page of a stored view."""
     kind = spec["kind"]
     if kind == "search":
@@ -358,7 +362,7 @@ def _render(spec, page, db):
             f"d:{y}:{m}:{d or 0}:{page + 1}",
         )
 
-    rows, total = fetch(page)
+    rows, total = fetch(page) if initial is None else initial
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     if not 1 <= page <= pages:  # stale button after a re-import
         page = min(max(page, 1), pages)
@@ -421,9 +425,9 @@ def _push(token, chat, text, markup=None, edit_of=None, plain=False):
     return sent["message_id"]
 
 
-def _send_view(token, chat, spec, page, db, edit_of=None):
+def _send_view(token, chat, spec, page, db, edit_of=None, initial=None):
     """Render one page of a stored spec and remember it for its buttons."""
-    text, markup = _render(spec, page, db)
+    text, markup = _render(spec, page, db, initial)
     message_id = _push(token, chat, text, markup, edit_of)
     _remember(chat, message_id, spec)
     return message_id
@@ -473,7 +477,7 @@ def _screen_stat(db):
     lines += [f"• {names.get(k, k)}: {c:,}" for k, c in sorted(kinds.items())]
     if y0:
         lines.append(f"• period: {y0}–{y1}")
-    built = db.built() if hasattr(db, "built") else None
+    built = db.built()
     if isinstance(built, str) and built:
         lines.append(f"• updated: {built[:16].replace('T', ' ')} UTC")
     return "\n".join(lines), _mk([[HOME]])
@@ -519,21 +523,21 @@ def _screen_years(db):
         f"🗓 *Year*\n\n{uniq:,} URLs across {len(years)} {year_word} "
         f"({years[-1][0]}–{years[0][0]}).\nChoose a year:"
     )
-    return text, years_markup(db)
+    return text, years_markup(years)
 
 
 def _screen_year(db, y):
     """Months of one year, with that year's audio/video totals as the header."""
     months = db.months_of(y)
     if not months:
-        return f"No data for {y}.", years_markup(db)
+        return f"No data for {y}.", years_markup(db.years())
     names = {"audio": "🎵 audio", "video": "🎥 video"}
     per = " · ".join(
         f"{names.get(k, k)}: {c:,}"
         for k, c in sorted(db.year_stats(y), key=lambda row: row[0] or "")
     )
     total = sum(n for _, n in months)
-    return (f"🗓 *{y}* — {total:,} URLs\n{per}\nChoose a month:", months_markup(db, y))
+    return (f"🗓 *{y}* — {total:,} URLs\n{per}\nChoose a month:", months_markup(months, y))
 
 
 def _handle_callback(cb, db, token):
@@ -562,7 +566,7 @@ def _handle_callback(cb, db, token):
             return _screen_help()
         if data == "c:stat":
             return _screen_stat(db)
-        if data in ("c:latest", "c:latest:refresh"):
+        if data == "c:latest":
             return _screen_latest(db)
         if data == "c:search":
             return _screen_search()
@@ -618,10 +622,8 @@ def _handle_callback(cb, db, token):
 
     if data.startswith(("item:", "detail:", "list:")):
         key = data.split(":", 1)[1]
-        with _DOWNLOAD_LOCK:
-            item = _DOWNLOADS.get(key)
-            valid = item and item["chat"] == chat and item["expires"] >= time.time()
-        if not valid:
+        item = _recall_download(key, chat)
+        if item is None:
             answer("Results have expired — run the command again.", alert=True)
             return
         answer()
@@ -653,10 +655,8 @@ def _handle_callback(cb, db, token):
 
     if data.startswith("yt:"):
         key = data[3:]
-        with _DOWNLOAD_LOCK:
-            item = _DOWNLOADS.get(key)
-            valid = item and item["chat"] == chat and item["expires"] >= time.time()
-        if not valid:
+        item = _recall_download(key, chat)
+        if item is None:
             answer(translate("Results have expired — run the command again."), alert=True)
             return
         answer()
@@ -671,19 +671,17 @@ def _handle_callback(cb, db, token):
         return
 
     if data.startswith("get:"):
-        with _DOWNLOAD_LOCK:
-            item = _DOWNLOADS.get(data[4:])
-            valid = item and item["chat"] == chat and item["expires"] >= time.time()
-        if not valid:
+        item = _recall_download(data[4:], chat)
+        if item is None:
             answer(
                 translate("Results have expired — run the command again."), alert=True
             )
             return
         answer()
-        note, started = start_leech(
+        note, started = _download_service().start(
             token,
             chat,
-            item["url"],
+            item["row"]["url"],
             None,
             os.environ.get("LEECH_SPLIT_SIZE"),
             os.environ.get("THUMB_PATH") or None,
@@ -752,7 +750,7 @@ def _handle_callback(cb, db, token):
     except ValueError:
         answer()
         return
-    if not str(page).isdigit():  # legacy/unknown tap -> just stop spinner
+    if not str(page).isdigit():  # malformed tap -> just stop spinner
         answer()
         return
 
@@ -766,20 +764,20 @@ def _handle_callback(cb, db, token):
         print(f"view error: {e}", flush=True)
 
 
-# --- background archive downloads (compatibility entry points) ---------------
-_DL_POOL = {}
-_DL_POOL_LOCK = threading.RLock()
+# --- background archive downloads ------------------------------------------
 _DOWNLOAD_SERVICE = None
 
 
-def _download_service():
+def _download_service(settings=None):
     global _DOWNLOAD_SERVICE
-    if _DOWNLOAD_SERVICE is None or _DOWNLOAD_SERVICE.registry.jobs is not _DL_POOL:
-        from bot.downloads import DownloadService, escape_markdown
-        from bot.jobs import JobRegistry
+    if _DOWNLOAD_SERVICE is None:
+        if settings is None:
+            from config import Settings
+
+            settings = Settings.from_env(root=HERE)
 
         _DOWNLOAD_SERVICE = DownloadService(
-            registry=JobRegistry(jobs=_DL_POOL, lock=_DL_POOL_LOCK),
+            registry=JobRegistry(capacity=settings.queue_size),
             executor=lambda: _LEECH_EXECUTOR,
             api=lambda *args, **kwargs: tg_call(*args, **kwargs),
             notify=lambda token, chat, lines: send_long(
@@ -789,34 +787,6 @@ def _download_service():
             root=lambda: HERE,
         )
     return _DOWNLOAD_SERVICE
-
-
-def mask_url(url):
-    from bot.downloads import mask_url as label
-
-    return label(url)
-
-
-def prune_downloads():
-    from bot.downloads import prune_downloads as prune
-
-    prune(HERE)
-
-
-def _run_leech(job, url, chat, name, split_size, thumb, as_doc, to_self):
-    return _download_service().run(
-        job, url, chat, name, split_size, thumb, as_doc, to_self, finish=_dl_finish
-    )
-
-
-def _dl_finish(job):
-    return _download_service().finish(job)
-
-
-def start_leech(token, chat, url, name, split_size, thumb, as_doc, to_self):
-    return _download_service().start(
-        token, chat, url, name, split_size, thumb, as_doc, to_self, runner=_run_leech
-    )
 
 
 def help_text():
@@ -916,26 +886,28 @@ def _handle_update(upd, db, token):
             "m": int(m[2]),
             "d": int(m[3]) if m[3] else None,
         }
-        if not db.by_date_page(spec["y"], spec["m"], spec["d"])[1]:
+        initial = db.by_date_page(spec["y"], spec["m"], spec["d"])
+        if not initial[1]:
             _push(token, chat, f"No media found for {m[0]}.", _mk([
                 [{"text": "📅 By date", "callback_data": "c:date"},
                  {"text": "🗓 Year", "callback_data": "c:years"}],
                 [HOME],
             ]))
             return
-        _send_view(token, chat, spec, 1, db)
+        _send_view(token, chat, spec, 1, db, initial=initial)
     elif cmd == "/search":
         if not args:
             out = _screen_search()
             _push(token, chat, out[0], out[1])
             return
         spec = {"kind": "search", "terms": [a.lower() for a in args]}
-        if not db.search_page(spec["terms"])[1]:
+        initial = db.search_page(spec["terms"])
+        if not initial[1]:
             _push(token, chat, "No results. Try other keywords.", _mk([
                 [{"text": "🔎 Search again", "callback_data": "c:search"}, HOME],
             ]))
             return
-        _send_view(token, chat, spec, 1, db)
+        _send_view(token, chat, spec, 1, db, initial=initial)
     elif cmd == "/year":
         y = int(args[0]) if args and args[0].isdigit() else None
         out = _screen_year(db, y) if y else _screen_years(db)
@@ -953,7 +925,10 @@ def _handle_update(upd, db, token):
 
 def poll_retry_delay(failures, poll, maximum=300):
     """Exponential backoff for consecutive polling transport failures."""
-    return min(maximum, poll * (2 ** max(0, failures - 1)))
+    try:
+        return min(maximum, math.ldexp(poll, max(0, failures - 1)))
+    except OverflowError:
+        return maximum
 
 
 def main():
@@ -976,11 +951,12 @@ def main():
             f"DB not found: {db_path}\nRun bash start.sh to bootstrap the catalog."
         )
 
+    _download_service(settings)
+
     # Publish normalized paths once so manual/scheduled child processes agree.
     os.environ.update(
         DB_PATH=db_path,
         DUMP=str(settings.dump_path),
-        OUT=str(settings.dump_path),
         WORK=str(settings.work_path),
         DOWNLOAD_DIR=str(settings.download_dir),
         DB_UPDATE_TIME=settings.update_time,
@@ -1034,7 +1010,7 @@ def poll_updates(db, token, poll, lp_timeout, backoff_max):
     """Run foreground polling separately from configuration and worker setup."""
     (total, uniq, y0, y1), _ = db.stats()
     print(f"db: {total} rows, {uniq} unique, years {y0}-{y1}")
-    prune_downloads()
+    prune_downloads(HERE)
     _configure_menu(token)
 
     offset = 0  # next getUpdates offset; updates below it are confirmed

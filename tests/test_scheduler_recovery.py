@@ -3,10 +3,20 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from bot.scheduler import DailyWorker, next_daily_run
+from bot.scheduler import DailyWorker, as_utc, next_daily_run
 
 
 class SchedulerRecoveryTests(unittest.TestCase):
+    def test_naive_clocks_are_rejected(self):
+        naive = datetime(2026, 1, 2, 2)
+        for operation in (
+            lambda: as_utc(naive),
+            lambda: next_daily_run(naive, "03:00"),
+            lambda: DailyWorker("03:00", lambda: None, clock=lambda: naive),
+        ):
+            with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, "timezone"):
+                operation()
+
     def test_injected_sleeper_advances_to_schedule_and_stop_is_clean(self):
         now = [datetime(2026, 1, 2, 2, 59, tzinfo=timezone.utc)]
         events = []

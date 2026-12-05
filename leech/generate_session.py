@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generate a Pyrogram USER_SESSION_STRING for leech.py.
+"""Generate a Pyrogram USER_SESSION_STRING for leech.cli.
 
 Uses the same TELEGRAM_API / TELEGRAM_HASH from .env (or the environment) and
-asks Telegram for a login code. The printed string lets leech.py upload as
+asks Telegram for a login code. The printed string lets leech.cli upload as
 your account — required for files above 2 GB.
 
-    python3 generate_session.py
+    python3 -m leech.generate_session
 """
 import os
 import sys

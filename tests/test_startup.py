@@ -27,7 +27,7 @@ class StartupTests(unittest.TestCase):
             "args = sys.argv[1:]\n"
             "kind = None\n"
             "if args[:2] == ['-m', 'bot.update']: kind = 'bootstrap'\n"
-            "elif args[:1] == ['bot.py']: kind = 'bot'\n"
+            "elif args[:2] == ['-m', 'bot.app']: kind = 'bot'\n"
             "if kind:\n"
             "    record = {'kind': kind, 'pid': os.getpid(), 'cwd': os.getcwd(),\n"
             "              'env': {k: os.environ.get(k) for k in\n"
@@ -92,8 +92,8 @@ class StartupTests(unittest.TestCase):
     def test_child_uses_unbuffered_selected_python_canonical_paths_and_safe_dotenv(self):
         marker = self.root / "not-executed"
         (self.root / ".env").write_text(
-            "BOT_TOKEN=file-token\nDB_PATH=data/current.db\nDB=legacy.db\n"
-            "DUMP=new-dump\nOUT=old-dump\nWORK=scratch\nDOWNLOAD_DIR=downloads-alt\n"
+            "BOT_TOKEN=file-token\nDB_PATH=data/current.db\n"
+            "DUMP=new-dump\nWORK=scratch\nDOWNLOAD_DIR=downloads-alt\n"
             f"LITERAL=$(touch {marker})\n", encoding="utf-8")
         status, _, stderr, calls, pid = self.run_start({"BOT_TOKEN": "process-token"})
         self.assertEqual(status, 0, stderr)
@@ -106,9 +106,9 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(env["PYTHONUNBUFFERED"], "1")
             self.assertEqual(env["BOT_TOKEN"], "process-token")
             self.assertEqual(env["DB_PATH"], str(self.root / "data/current.db"))
-            self.assertEqual(env["DB"], env["DB_PATH"])
+            self.assertIsNone(env["DB"])
             self.assertEqual(env["DUMP"], str(self.root / "new-dump"))
-            self.assertEqual(env["OUT"], env["DUMP"])
+            self.assertIsNone(env["OUT"])
             self.assertEqual(env["WORK"], str(self.root / "scratch"))
             self.assertEqual(env["DOWNLOAD_DIR"], str(self.root / "downloads-alt"))
             self.assertEqual(env["LITERAL"], f"$(touch {marker})")
@@ -137,13 +137,13 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertEqual(calls[0]["args"][-1], "requests")
         self.assertNotIn("tgcrypto", calls[0]["args"])
-        self.assertNotIn("kurigram:pyrogram:pyrofork", calls[0]["args"])
+        self.assertNotIn("kurigram", calls[0]["args"])
 
     def test_configured_mtproto_adds_optional_client_dependencies(self):
         status, _, stderr, calls, _ = self.run_start({"INSTALL_DEPS": "1", "BOOTSTRAP": "0",
             "TELEGRAM_API": "123", "TELEGRAM_HASH": "ab" * 16})
         self.assertEqual(status, 0, stderr)
-        self.assertIn("kurigram:pyrogram:pyrofork", calls[0]["args"])
+        self.assertIn("kurigram", calls[0]["args"])
         self.assertIn("tgcrypto", calls[0]["args"])
 
     def test_installed_dependencies_are_rechecked_before_bootstrap(self):

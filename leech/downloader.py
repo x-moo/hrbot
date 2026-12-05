@@ -22,7 +22,7 @@ def untrusted_downloads():
     Wrap the bot's call to leech.cli.run/start in this context (inside its
     worker thread). ContextVars also propagate to asyncio tasks/to_thread;
     raw new threads must enter the context themselves. Equivalent direct
-    API: download(..., untrusted=True) / download_python(..., untrusted=True).
+    API: download(..., untrusted=True).
     A nested call cannot opt out of an enclosing untrusted context.
     """
     token = _UNTRUSTED.set(True)
@@ -86,13 +86,6 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
 
-def download(url, out_dir, name, headers, on_line=None, *, untrusted=None):
-    """Use the bounded Python backend for every download."""
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    return download_python(url, out_dir, name, headers, on_line, untrusted=untrusted)
-
-
 # --- splitting ----------------------------------------------------------------
 def split_file(path, split_size, on_line=None):
     """Split `path` into <name>.001, .002 ... (returns the file list)."""
@@ -131,7 +124,7 @@ def split_file(path, split_size, on_line=None):
     return parts
 
 
-def download_python(url, out_dir, name, headers, on_line=None, *, untrusted=None):
+def download(url, out_dir, name, headers, on_line=None, *, untrusted=None):
     """Bounded streaming; set untrusted=True for non-operator archive URLs.
 
     Untrusted downloads only permit global HTTP(S) destinations, validate
@@ -148,7 +141,9 @@ def download_python(url, out_dir, name, headers, on_line=None, *, untrusted=None
         raise RuntimeError('only HTTP, HTTPS and FTP URLs are supported')
     if untrusted:
         validate_url(url)
-    target = Path(out_dir) / name
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / name
     partial = target.with_name(target.name + '.part')
     maximum = _limit('LEECH_MAX_BYTES', 512 * 1024 * 1024)
     reserve = _limit('LEECH_MIN_FREE_BYTES', 128 * 1024 * 1024)

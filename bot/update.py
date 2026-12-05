@@ -14,6 +14,8 @@ import tempfile
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+from archive.repository import database_usable
+from bot.ui import format_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +28,7 @@ def _resolve(value):
 
 def db_path():
     """The same database path the bot uses, resolved against the checkout."""
-    return _resolve(os.environ.get("DB_PATH") or os.environ.get("DB") or "archive.db")
+    return _resolve(os.environ.get("DB_PATH") or "archive.db")
 
 
 def db_built_at(path=None):
@@ -44,7 +46,9 @@ def db_built_at(path=None):
     if not row:
         return None
     try:
-        return dt.datetime.fromisoformat(str(row[0]))
+        from bot.scheduler import as_utc
+
+        return as_utc(dt.datetime.fromisoformat(str(row[0])))
     except (TypeError, ValueError):
         return None
 
@@ -198,10 +202,8 @@ def _perform_update(lock_fd):
 
     env["PYTHON"] = sys.executable
     env["PYTHONUNBUFFERED"] = "1"
-    env["DB"] = env["DB_PATH"] = absolute(
-        env.get("DB_PATH") or env.get("DB") or "archive.db"
-    )
-    env["DUMP"] = env["OUT"] = absolute(env.get("DUMP") or env.get("OUT") or "haramain")
+    env["DB_PATH"] = absolute(env.get("DB_PATH") or "archive.db")
+    env["DUMP"] = absolute(env.get("DUMP") or "haramain")
     env["WORK"] = absolute(env.get("WORK") or "work")
     timeout = float(env.get("DB_UPDATE_TIMEOUT_SEC", "7200"))
     if not math.isfinite(timeout) or timeout <= 0:
@@ -220,11 +222,12 @@ def _perform_update(lock_fd):
             "import",
             [
                 sys.executable,
-                "archive/import_dump.py",
+                "-m",
+                "archive.import_dump",
                 "--dump",
                 env["DUMP"],
                 "--db",
-                env["DB"],
+                env["DB_PATH"],
             ],
             ROOT,
         )
@@ -244,12 +247,14 @@ def _perform_update(lock_fd):
             flush=True,
         )
     _write_status("running", stage="verify")
-    return _verify_database(env["DB"], import_started)
+    return _verify_database(env["DB_PATH"], import_started)
 
 
 def _verify_database(path, import_started):
     """Read the committed catalog, not just the child process exit code."""
     try:
+        if not database_usable(path):
+            raise ValueError("catalog does not meet the current schema")
         with closing(
             sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
         ) as db:
@@ -268,19 +273,11 @@ def _verify_database(path, import_started):
     return {"rows": count, "built": rows["built"]}
 
 
-# Directories that must never be pruned even if WORK/OUT point at them.
+# Directories that must never be pruned even if WORK/DUMP point at them.
 _SOURCE_DIRS = (
     "bot", "leech", "pipeline", "archive", "tests", "docs",
     "deploy", "scripts", ".git", ".cache",
 )
-
-
-def _human_size(count):
-    for unit in ("B", "KB", "MB", "GB"):
-        if count < 1024 or unit == "GB":
-            return f"{count:.0f} {unit}" if unit == "B" else f"{count:.1f} {unit}"
-        count /= 1024
-    return f"{count:.1f} GB"
 
 
 def _tree_size(path):
@@ -341,7 +338,7 @@ def prune_pipeline_artifacts(logger=print):
         db_path(),
         _resolve(os.environ.get("DOWNLOAD_DIR") or "downloads"),
     ]
-    dump = _resolve(os.environ.get("DUMP") or os.environ.get("OUT") or "haramain")
+    dump = _resolve(os.environ.get("DUMP") or "haramain")
     candidates = (
         os.environ.get("WORK") or "work",
         dump,
@@ -365,7 +362,7 @@ def prune_pipeline_artifacts(logger=print):
             size = _tree_size(path)
             shutil.rmtree(path)
             removed.append(str(path))
-            logger(f"[update] prune: removed {label} ({_human_size(size)})")
+            logger(f"[update] prune: removed {label} ({format_bytes(size)})")
         except Exception as exc:  # noqa: BLE001 - never fail a successful update
             logger(f"[update] prune: could not remove {label} ({type(exc).__name__})")
     return tuple(removed)

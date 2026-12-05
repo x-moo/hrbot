@@ -1,6 +1,8 @@
 """Per-chat language preferences and localization of bot UI strings."""
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from types import MappingProxyType
 import re
 import sqlite3
 
@@ -15,15 +17,15 @@ class Preferences:
     def __init__(self, path=ROOT / 'preferences.db'):
         self.path = Path(path)
 
+    @contextmanager
     def _connect(self):
-        db = sqlite3.connect(self.path)
-        db.execute('CREATE TABLE IF NOT EXISTS languages (chat INTEGER PRIMARY KEY, code TEXT NOT NULL)')
-        return db
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS languages (chat INTEGER PRIMARY KEY, code TEXT NOT NULL)')
+            yield db
 
     def get(self, chat):
         with self._connect() as db:
             row = db.execute('SELECT code FROM languages WHERE chat=?', (chat,)).fetchone()
-        db.close()
         return row[0] if row else 'id'
 
     def set(self, chat, code):
@@ -31,7 +33,6 @@ class Preferences:
             raise ValueError('unsupported language')
         with self._connect() as db:
             db.execute('INSERT OR REPLACE INTO languages VALUES (?, ?)', (chat, code))
-        db.close()
 
 
 # English, Indonesian. Original mixed-language screens are normalized first.
@@ -205,11 +206,7 @@ PHRASES = [
 ]
 
 
-def translate(text):
-    """Translate UI only; protect URLs and literal command/code spans."""
-    if not isinstance(text, str):
-        return text
-    target = language.get()
+def _translation_rules(target):
     pairs = {}
     for en, id_ in PHRASES:
         # Match words, leaving surrounding spaces in the source untouched.
@@ -219,7 +216,19 @@ def translate(text):
         pairs[id_] = en if target == 'en' else id_
     pattern = re.compile('|'.join(r'(?<!\w)' + re.escape(key) + r'(?!\w)'
                                   for key in sorted(pairs, key=len, reverse=True)))
-    protected = re.split(r'(\[[^\]]*\]\([^)]*\)|`[^`]*`|https?://[^\s)]+)', text)
+    return pattern, MappingProxyType(pairs)
+
+
+_TRANSLATION_RULES = MappingProxyType({code: _translation_rules(code) for code in ('en', 'id')})
+_PROTECTED = re.compile(r'(\[[^\]]*\]\([^)]*\)|`[^`]*`|https?://[^\s)]+)')
+
+
+def translate(text):
+    """Translate UI only; protect URLs and literal command/code spans."""
+    if not isinstance(text, str):
+        return text
+    pattern, pairs = _TRANSLATION_RULES['en' if language.get() == 'en' else 'id']
+    protected = _PROTECTED.split(text)
     return ''.join(part if index % 2 else pattern.sub(lambda match: pairs[match[0]], part)
                    for index, part in enumerate(protected))
 
@@ -234,8 +243,6 @@ def localize_markup(markup):
         # URL actions (such as Source) are localized when they are constructed.
         if button.get('url') or data.startswith(('item:', 'im:r:')):
             return button['text']
-        if data.startswith('get:') and ' · ' in button['text']:
-            return translate('⬇️ Download') + ' · ' + button['text'].split(' · ', 1)[1]
         return translate(button['text'])
 
     return {**markup, 'inline_keyboard': [

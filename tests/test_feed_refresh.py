@@ -1,3 +1,4 @@
+import collections
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,68 @@ CACHE.mkdir(exist_ok=True)
 
 
 class FeedRefreshTests(unittest.TestCase):
+    def test_feed_deduplication_reuses_per_post_sets_and_preserves_first_seen_order(self):
+        with tempfile.TemporaryDirectory(dir=CACHE) as temp:
+            base = Path(temp)
+            supplemental = base / 'feeds2'
+            supplemental.mkdir()
+            post = 'https://site.example/2026/11/post.html'
+            other = 'https://site.example/2026/11/other.html'
+            a, b = 'https://media.example/a.mp3', 'https://media.example/b.mp3'
+            v = 'https://media.example/v.mp4'
+
+            def item(url, media):
+                return f'<item><link>{url}</link><description>{media}</description></item>'
+
+            (base / 'f_000001.xml').write_text(
+                f'<rss>{item(post, f"{b} {v} {b}")}{item(other, a)}</rss>')
+            (supplemental / 'f_000001.xml').write_text(
+                f'<rss>{item(post, f"{a} {v} {b}")}</rss>')
+            (base / '202611_p00001.xml').write_text(
+                f'<rss>{item(post, "https://media.example/stale.mp3")}</rss>')
+            with patch.object(build_dump, 'classify', wraps=build_dump.classify) as classify:
+                seen, audio, video, _, items = build_dump.parse_feed_files([base, supplemental])
+            self.assertEqual(seen, {post, other})
+            self.assertEqual(items, 4)
+            self.assertEqual(audio[post], [b, a])
+            self.assertEqual(video[post], [v])
+            self.assertEqual(audio[other], [a])
+            per_post = {}
+            for classified in classify.call_args_list:
+                _, bucket, _, seen_a, seen_v = classified.args
+                key = id(bucket)
+                if key not in per_post:
+                    per_post[key] = seen_a, seen_v
+                self.assertIs(seen_a, per_post[key][0], 'audio seen set rebuilt per media URL')
+                self.assertIs(seen_v, per_post[key][1], 'video seen set rebuilt per media URL')
+            self.assertEqual(len(per_post), 2)
+
+    def test_page_deduplication_seeds_once_and_preserves_existing_feed_order(self):
+        with tempfile.TemporaryDirectory(dir=CACHE) as temp:
+            path = Path(temp) / 'pages.tsv'
+            post = 'https://site.example/2026/11/post.html'
+            other = 'https://site.example/2026/11/other.html'
+            a, b = 'https://media.example/a.mp3', 'https://media.example/b.mp3'
+            v = 'https://media.example/v.mp4'
+            audio = collections.defaultdict(list, {post: [b]})
+            video = collections.defaultdict(list, {post: [v]})
+            rows = [(b, post), (a, post), (v, post), (a, post), (v, other), (v, other)]
+            path.write_text(''.join(f'{url}\t{source}\n' for url, source in rows))
+            with patch.object(build_dump, 'classify', wraps=build_dump.classify) as classify:
+                self.assertEqual(build_dump.parse_page_tsv(path, audio, video), (6, 1))
+            self.assertEqual(audio[post], [b, a])
+            self.assertEqual(video[post], [v])
+            self.assertEqual(video[other], [v])
+            per_post = {}
+            for classified in classify.call_args_list:
+                _, bucket, _, seen_a, seen_v = classified.args
+                key = id(bucket)
+                if key not in per_post:
+                    per_post[key] = seen_a, seen_v
+                self.assertIs(seen_a, per_post[key][0], 'audio seen set rebuilt per TSV row')
+                self.assertIs(seen_v, per_post[key][1], 'video seen set rebuilt per TSV row')
+            self.assertEqual(len(per_post), 2)
+
     def test_cached_month_is_refreshed_when_only_old_month_covers_post(self):
         with tempfile.TemporaryDirectory(dir=CACHE) as temp:
             base = Path(temp)
@@ -40,7 +103,7 @@ class FeedRefreshTests(unittest.TestCase):
             (base / '202611_p00001.xml').write_text(
                 f'<rss>{item(post, "old")}{item(month_only, "month-only")}</rss>')
             seen, audio, _, _, _ = build_dump.parse_feed_files([base])
-            self.assertEqual(seen[post][0], 'fresh')
+            self.assertEqual(seen, {post, month_only})
             self.assertEqual(audio[post], ['https://media.example/fresh.mp3'])
             self.assertEqual(audio[month_only], ['https://media.example/month-only.mp3'])
 

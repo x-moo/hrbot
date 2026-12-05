@@ -32,10 +32,10 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(dataclasses.FrozenInstanceError):
                 settings.poll_sec = 1
 
-    def test_paths_use_root_and_prefer_current_names_to_legacy_names(self):
+    def test_paths_use_only_canonical_keys_and_resolve_against_root(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = {"DB_PATH": "data/../data/current.db", "DB": "legacy.db",
+            env = {"DB_PATH": "data/../data/current.db", "DB": "old.db",
                    "DUMP": "dump", "OUT": "old-dump", "WORK": "scratch",
                    "DOWNLOAD_DIR": str(root / "absolute-downloads")}
             settings = config.Settings.from_env(env, root=root)
@@ -43,11 +43,11 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.dump_path, root / "dump")
             self.assertEqual(settings.work_path, root / "scratch")
             self.assertEqual(settings.download_dir, root / "absolute-downloads")
-            legacy = config.Settings.from_env({"DB": "old.db", "OUT": "old"}, root=root)
-            self.assertEqual(legacy.db_path, root / "old.db")
-            self.assertEqual(legacy.dump_path, root / "old")
+            ignored = config.Settings.from_env({"DB": "old.db", "OUT": "old"}, root=root)
+            self.assertEqual(ignored.db_path, root / "archive.db")
+            self.assertEqual(ignored.dump_path, root / "haramain")
             blank = config.Settings.from_env({"DB_PATH": "", "DB": "old.db", "DUMP": ""}, root=root)
-            self.assertEqual(blank.db_path, root / "old.db")
+            self.assertEqual(blank.db_path, root / "archive.db")
             self.assertEqual(blank.dump_path, root / "haramain")
             self.assertEqual(env["DB_PATH"], "data/../data/current.db")
 

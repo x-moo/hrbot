@@ -86,9 +86,8 @@ class Settings:
     def from_env(cls, environ=None, root=ROOT):
         root = Path(root).resolve()
         env = os.environ if environ is None else environ
-        def path(*keys, default):
-            value = next((env[key] for key in keys if env.get(key)), default)
-            return (root / value).resolve()
+        def path(key, default):
+            return (root / (env.get(key) or default)).resolve()
 
         update_time = env.get("DB_UPDATE_TIME", "03:00").strip()
         if update_time and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", update_time):
@@ -116,8 +115,8 @@ class Settings:
 
         return cls(
             bot_token=env.get("BOT_TOKEN", ""),
-            db_path=path("DB_PATH", "DB", default="archive.db"),
-            dump_path=path("DUMP", "OUT", default="haramain"),
+            db_path=path("DB_PATH", "archive.db"),
+            dump_path=path("DUMP", "haramain"),
             work_path=path("WORK", default="work"),
             download_dir=path("DOWNLOAD_DIR", default="downloads"),
             update_time=update_time,

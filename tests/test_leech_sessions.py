@@ -54,7 +54,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             source = Path(directory) / 'test.mp3'
             source.write_bytes(b'audio')
             args = SimpleNamespace(out=directory, name='test.mp3', url='https://example/test.mp3',
-                chat='7', header=[], jobs=4, split_size=None, thumb=None, on_line=None,
+                chat='7', header=[], split_size=None, thumb=None, on_line=None,
                 no_split=True, dry_run=False, keep=False, as_doc=False)
             with patch.dict('os.environ', {'TELEGRAM_API': '1', 'TELEGRAM_HASH': 'test',
                     'BOT_TOKEN': 'test', 'USER_SESSION_STRING': ''}), \
@@ -80,7 +80,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             source = Path(directory) / 'test.mp3'
             source.write_bytes(b'audio')
             args = SimpleNamespace(out=directory, name='test.mp3', url='https://example/test.mp3',
-                chat='7', header=[], jobs=4, split_size=None, thumb=None, on_line=None,
+                chat='7', header=[], split_size=None, thumb=None, on_line=None,
                 no_split=True, dry_run=False, keep=False, as_doc=False)
             client = Mock()
             client.start = AsyncMock()

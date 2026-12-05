@@ -85,7 +85,7 @@ class ImaamsUiTests(unittest.TestCase):
              patch.object(app, '_IMAAMS_EXECUTOR', ImmediateExecutor()), \
              patch.object(app, 'tg_call'), patch.object(app, '_push') as push, \
              patch.object(app, 'send'), \
-             patch.object(app, 'start_leech', return_value=('started', True)) as start:
+             patch.object(app._download_service(), 'start', return_value=('started', True)) as start:
             app._handle_callback(self.callback('im:r:0:2'), Mock(), 'token')
             rows = push.call_args.args[3]['inline_keyboard']
             track_rows = [row for row in rows if row[0].get('url')]
@@ -105,7 +105,7 @@ class ImaamsUiTests(unittest.TestCase):
 
     def test_track_download_rejects_other_chats_and_expired_buttons(self):
         with patch.object(app, '_DOWNLOADS', {}), patch.object(app, '_push') as push, \
-             patch.object(app, 'tg_call') as api, patch.object(app, 'start_leech') as start:
+             patch.object(app, 'tg_call') as api, patch.object(app._download_service(), 'start') as start:
             app._send_imaams('token', 2, 'im:r:0:1', edit_of=4)
             data = push.call_args.args[3]['inline_keyboard'][0][1]['callback_data']
             other_chat = self.callback(data)
@@ -133,11 +133,11 @@ class ImaamsUiTests(unittest.TestCase):
         cache = app.HERE / '.cache'
         cache.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as temp, patch.object(app, 'HERE', Path(temp)), \
-             patch.object(app, '_DOWNLOADS', {}), patch.object(app, '_DL_POOL', {}), \
+             patch.object(app, '_DOWNLOADS', {}), patch.object(app, '_DOWNLOAD_SERVICE', None), \
              patch.object(app, '_LEECH_EXECUTOR', ImmediateExecutor()), \
              patch.object(app, '_push') as push, patch.object(app, 'send'), \
              patch.object(app, 'send_long'), patch.object(app, 'tg_call', return_value={'message_id': 5}), \
-             patch.dict(os.environ, {'TELEGRAM_API': '1', 'TELEGRAM_HASH': 'test', 'BOT_TOKEN': 'test',
+             patch.dict(os.environ, {'TELEGRAM_API': '1', 'TELEGRAM_HASH': 'a' * 32, 'BOT_TOKEN': 'test',
                                      'USER_SESSION_STRING': '', 'KEEP_FILES': '0', 'LEECH_SPLIT_SIZE': ''}), \
              patch.object(cli, 'Client', return_value=client), patch.object(cli, 'download', side_effect=download):
             app._send_imaams('token', 2, 'im:r:0:1', edit_of=4)
@@ -148,7 +148,7 @@ class ImaamsUiTests(unittest.TestCase):
             chat, path = client.send_audio.call_args.args
             self.assertEqual(chat, 2)
             self.assertFalse(Path(path).exists())
-            self.assertFalse(app._DL_POOL)
+            self.assertEqual(app._download_service().registry.counts(), {})
 
     def test_next_page_and_back_preserves_reciter_list_page(self):
         with patch.object(app, '_IMAAMS_EXECUTOR', ImmediateExecutor(), create=True), \

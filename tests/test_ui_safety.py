@@ -18,6 +18,13 @@ class UISafetyTests(unittest.TestCase):
         self.assertLess(len(text), 1000)
         self.assertIn('source done', app.translate(text))
 
+    def test_menu_setup_discards_expired_scopes(self):
+        old = {('test', chat, 'en', True): 10 for chat in range(100)}
+        with patch.object(app, '_MENU_CACHE', old), patch.object(app, 'configure_menu'), \
+                patch.object(app.time, 'monotonic', return_value=20):
+            app._configure_menu('test', chat=101, code='en', private=True)
+            self.assertEqual(list(old), [('test', 101, 'en', True)])
+
     def test_menu_setup_cached(self):
         app._MENU_CACHE.clear()
         try:

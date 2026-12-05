@@ -147,7 +147,7 @@ class NetworkSafetyTests(unittest.TestCase):
         with patch('socket.socket.connect', side_effect=AssertionError('unsafe connection')):
             for host in hosts:
                 with self.subTest(host=host), self.assertRaisesRegex(RuntimeError, 'destination'):
-                    d.download_python(f'http://{host}/file', self.directory,
+                    d.download(f'http://{host}/file', self.directory,
                                       'file', [], untrusted=True)
         self.assertFalse((self.directory / 'file.part').exists())
 
@@ -157,14 +157,16 @@ class NetworkSafetyTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'destination'):
                     d.download('http://127.0.0.1/file', self.directory,
                                'file', [])
-        with patch.object(d, 'download_python', return_value=[]) as backend:
-            d.download('http://127.0.0.1/file', self.directory, 'file', [])
-        self.assertIsNone(backend.call_args.kwargs.get('untrusted'))
+        # Leaving the scope restores trusted transport (without a live request).
+        with patch('urllib.request.OpenerDirector.open', side_effect=OSError('offline')) as request:
+            with self.assertRaisesRegex(RuntimeError, 'Python download failed'):
+                d.download('http://127.0.0.1/file', self.directory, 'file', [])
+        request.assert_called_once()
 
     def test_untrusted_rejects_ftp_and_url_credentials(self):
         for url in ('ftp://example.org/file', 'http://user:secret@example.org/file'):
             with self.subTest(url=url), self.assertRaises(RuntimeError):
-                d.download_python(url, self.directory, 'file', [], untrusted=True)
+                d.download(url, self.directory, 'file', [], untrusted=True)
 
     def test_mixed_dns_answers_are_rejected_before_connect(self):
         answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, 80))
@@ -262,7 +264,7 @@ class NetworkSafetyTests(unittest.TestCase):
             raise RuntimeError('inspected')
         with patch.dict('os.environ', {'http_proxy': 'http://127.0.0.1:1', 'https_proxy': 'http://127.0.0.1:1'}), patch('urllib.request.OpenerDirector.open', new=inspect_open):
             with self.assertRaisesRegex(RuntimeError, 'inspected'):
-                d.download_python('https://archive.example/a', self.directory, 'file', [], untrusted=True)
+                d.download('https://archive.example/a', self.directory, 'file', [], untrusted=True)
 
     def test_configured_resolver_and_hosts_file_parsing(self):
         with patch.object(Path, 'read_text', return_value='nameserver 127.0.0.53\nnameserver ::1 # local\nsearch ignored.example\n'):
@@ -314,7 +316,7 @@ class NetworkSafetyTests(unittest.TestCase):
             sockets.append(sock)
         answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 443))]
         with patch.object(n, 'resolve_addresses', return_value=answers) as resolve, patch.object(n.socket, 'socket', side_effect=sockets), patch('ssl.SSLContext.wrap_socket', side_effect=lambda stream, **kwargs: stream), patch.dict(os.environ, {'https_proxy': 'http://127.0.0.1:1'}):
-            files = d.download_python('https://archive.example/file', self.directory,
+            files = d.download('https://archive.example/file', self.directory,
                                       'file', ['X-API-Key: private'], untrusted=True)
         self.assertEqual(Path(files[0]).read_bytes(), b'data')
         self.assertEqual([call.args[:2] for call in resolve.call_args_list],
@@ -353,26 +355,26 @@ class NetworkSafetyTests(unittest.TestCase):
 
         self.assertEqual(asyncio.run(run()), [True, False])
         with d.untrusted_downloads(), self.assertRaisesRegex(RuntimeError, 'destination'):
-            d.download_python('http://127.0.0.1/file', self.directory, 'file', [], untrusted=False)
+            d.download('http://127.0.0.1/file', self.directory, 'file', [], untrusted=False)
 
     def test_trusted_local_ftp_has_absolute_deadline(self):
         with ftp_server() as url, patch.dict(os.environ, {'LEECH_DOWNLOAD_TIMEOUT': '1'}):
             started = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, 'timed out'):
-                d.download_python(url, self.directory, 'file', [])
+                d.download(url, self.directory, 'file', [])
             self.assertLess(time.monotonic() - started, 1.8)
         self.assertFalse((self.directory / 'file.part').exists())
 
     def test_trusted_local_ftp_remains_usable(self):
         with ftp_server(delay=0.001) as url:
-            files = d.download_python(url, self.directory, 'file', [])
+            files = d.download(url, self.directory, 'file', [])
         self.assertEqual(Path(files[0]).read_bytes(), b'x' * 30)
 
     def assert_slow_deadline(self, mode):
         with slow_server(mode) as url, patch.dict(os.environ, {'LEECH_DOWNLOAD_TIMEOUT': '1'}):
             started = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, 'timed out'):
-                d.download_python(url, self.directory, 'file', [])
+                d.download(url, self.directory, 'file', [])
             self.assertLess(time.monotonic() - started, 1.8)
         self.assertFalse((self.directory / 'file.part').exists())
         self.assertFalse((self.directory / 'file').exists())

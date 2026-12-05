@@ -5,7 +5,6 @@ from enum import Enum
 from itertools import count
 from threading import Event, RLock
 from typing import Any
-import os
 
 
 class JobState(str, Enum):
@@ -58,21 +57,12 @@ class JobRejected(ValueError):
 class JobRegistry:
     """Only queued and active jobs occupy admission slots."""
 
-    def __init__(self, *, capacity=None, jobs=None, lock=None):
-        self._capacity = capacity
-        self.jobs = jobs if jobs is not None else {}
-        self.lock = lock if lock is not None else RLock()
+    def __init__(self, *, capacity: int):
+        self.capacity = capacity
+        self.jobs = {}
+        self.lock = RLock()
         self.history = OrderedDict()
         self._ids = count(1)
-
-    @property
-    def capacity(self):
-        try:
-            configured = int(self._capacity if self._capacity is not None else
-                             os.environ.get('LEECH_QUEUE_SIZE', '10'))
-        except (ValueError, TypeError):
-            configured = 10
-        return max(1, configured)
 
     def add(self, *, token, chat, url, **options):
         with self.lock:

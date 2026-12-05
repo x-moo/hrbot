@@ -6,7 +6,7 @@ ceiling is the per-file limit (2 GB, 4 GB with Premium) and files above
 LEECH_SPLIT_SIZE are split first.
 
 Usage:
-    python3 leech.py <url> [options]
+    python3 -m leech.cli <url> [options]
 
 Config (.env next to the script, or env vars):
     TELEGRAM_API / TELEGRAM_HASH   api_id and api_hash from my.telegram.org
@@ -81,7 +81,7 @@ async def upload(client, chat, path, as_doc=False, thumb=None, caption=None):
             if retries >= 3:
                 raise RuntimeError('FloodWait retry limit exceeded; file retained') from None
             retries += 1
-            wait = int(getattr(f, "value", None) or f.args[0] or 0)
+            wait = int(f.value or 0)
             if wait < 0 or wait > 60:
                 raise RuntimeError('FloodWait exceeds 60s limit; file retained') from None
             log_line(f"upload: flood wait {wait}s")
@@ -154,19 +154,16 @@ async def _run(args, outcome):
 
     started = time.time()
     log_line(f"start: {name}")        # no local path: it can leak account data
-    produced = download(args.url, out_dir, name, headers, args.on_line)
-    outcome.files = produced
-    got = os.path.getsize(produced[0])
+    files = download(args.url, out_dir, name, headers, args.on_line)
+    outcome.files = files
+    got = os.path.getsize(files[0])
     emit(f"downloaded {fmt_size(got)} in {time.time() - started:.1f}s", args.on_line)
 
-    files = produced
     if not args.no_split:
-        files = (split_file(produced[0], split_size, args.on_line)
-                 if len(produced) == 1 else produced)
+        files = split_file(files[0], split_size, args.on_line)
         outcome.files = files
         if len(files) > 1:
             emit(f"{len(files)} parts ready", args.on_line)
-    outcome.files = files
 
     if args.dry_run:
         log_line(f"dry-run: {len(files)} file(s) would be uploaded to {chat}")
@@ -307,19 +304,10 @@ def run_leech_sync(url, *, chat=None, name=None, out=None, headers=None,
         header=list(headers or []), no_split=no_split,
         split_size=split_size, keep=keep, as_doc=as_doc, thumb=thumb,
         dry_run=False, on_line=progress)
-    _check_credentials()
     try:
         return asyncio.run(run(ns))
     except SystemExit as e:                    # -> ordinary error for the bot
         raise RuntimeError(str(e)) from None
-
-
-def _check_credentials():
-    if not env_int("TELEGRAM_API") or not os.environ.get("TELEGRAM_HASH"):
-        raise RuntimeError("TELEGRAM_API / TELEGRAM_HASH missing in .env")
-    if not os.environ.get("BOT_TOKEN") and \
-            not os.environ.get("USER_SESSION_STRING", "").strip():
-        raise RuntimeError("need BOT_TOKEN or USER_SESSION_STRING in .env")
 
 
 def build_parser():
@@ -332,8 +320,7 @@ def build_parser():
     ap.add_argument("-c", "--chat", help="target chat id / @username")
     ap.add_argument("-H", "--header", action="append",
                     help="extra request header (repeatable)")
-    ap.add_argument("-j", "--jobs", type=int, default=4,
-                    help="compatibility option; ignored by the streaming downloader")
+
     ap.add_argument("--no-split", action="store_true",
                     help="upload as one file, never split")
     ap.add_argument("-s", "--split-size", help="split threshold, e.g. 1900mb")

@@ -22,9 +22,9 @@ class BuildSafetyTests(unittest.TestCase):
             sentinel = output / "keep.txt"
             sentinel.write_text("still here")
             result = subprocess.run([
-                sys.executable, str(ROOT / "pipeline/build_dump.py"),
+                sys.executable, "-m", "pipeline.build_dump",
                 "--posts", str(posts), "--out", str(output),
-            ], capture_output=True, text=True)
+            ], cwd=ROOT, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(sentinel.read_text(), "still here")
 
@@ -41,9 +41,9 @@ class BuildSafetyTests(unittest.TestCase):
                 "https://google.com/clip.mp4</description></item>")
             output = base / "dump"
             result = subprocess.run([
-                sys.executable, str(ROOT / "pipeline/build_dump.py"),
+                sys.executable, "-m", "pipeline.build_dump",
                 "--posts", str(posts), "--feeds", str(feed_dir), "--out", str(output),
-            ], capture_output=True, text=True)
+            ], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((output / "index/posts_without_media.txt").read_text(), post + "\n")
 
@@ -82,8 +82,8 @@ class BuildSafetyTests(unittest.TestCase):
                 out.mkdir(exist_ok=True)
                 keep = out / 'keep'
                 keep.write_text('important')
-                proc = subprocess.run([sys.executable, str(ROOT / 'pipeline/build_dump.py'),
-                    '--posts', str(posts), '--out', str(out)], capture_output=True)
+                proc = subprocess.run([sys.executable, '-m', 'pipeline.build_dump',
+                    '--posts', str(posts), '--out', str(out)], cwd=ROOT, capture_output=True)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(keep.read_text(), 'important')
 

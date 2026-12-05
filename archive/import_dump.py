@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Import a dump tree (built by build_dump.py) into SQLite for the bot.
 
-    python3 import_dump.py --dump ../haramain --db archive.db
+    python3 -m archive.import_dump --dump haramain --db archive.db
 
-Primary source: <dump>/csv/catalog.csv  (year,kind,url,host,source_post)
-Fallback      : <dump>/years/*/*_with_source.tsv
+Required inputs: <dump>/csv/catalog.csv  (year,type,url,host,source_post)
+                 <dump>/csv/videos.csv   (source_post,video_url)
 
-DB schema: one `media` table (url, post, kind, year, month, day, slug, fname)
-plus a `meta` table (row count, import time, precomputed aggregates).
+DB schema: `media` (id, url, post, kind, year, month, day, slug, fname),
+`video` references and `meta` (row count, import time, precomputed aggregates).
 ~100K rows -> a few MB.
 """
 
 import argparse
 import csv
 import datetime
-import glob
 import itertools
 import json
 import os
@@ -47,13 +46,13 @@ def fname_of(url):
 
 
 def collect_videos(dump_dir):
-    """Yield (post, url) YouTube references; optional for older dumps."""
+    """Yield (post, url) YouTube references from the required videos.csv."""
     videos = os.path.join(dump_dir, "csv", "videos.csv")
-    if not os.path.exists(videos):
-        return
     with open(videos, newline="", encoding="utf-8", errors="ignore") as f:
-        for row in csv.reader(f):
-            # header: source_post,video_url
+        reader = csv.reader(f)
+        if next(reader, None) != ["source_post", "video_url"]:
+            raise ValueError("videos.csv requires the source_post,video_url header")
+        for row in reader:
             if len(row) < 2:
                 continue
             post, url = row[0].strip(), row[1].strip()
@@ -64,24 +63,15 @@ def collect_videos(dump_dir):
 
 
 def collect_rows(dump_dir):
-    """Yield (url, post, kind) from catalog.csv, or per-year TSVs as fallback."""
+    """Yield (url, post, kind) from the current catalog.csv."""
     catalog = os.path.join(dump_dir, "csv", "catalog.csv")
-    if os.path.exists(catalog):
-        with open(catalog, newline="", encoding="utf-8", errors="ignore") as f:
-            for r in csv.reader(f):
-                # header: year,kind,url,host,source_post -> skipped via r[1]
-                if len(r) >= 3 and r[1] in ("audio", "video"):
-                    yield r[2], (r[4] if len(r) > 4 else ""), r[1]
-        return
-    for tsv in sorted(
-        glob.glob(os.path.join(dump_dir, "years", "*", "*_with_source.tsv"))
-    ):
-        kind = "audio" if "audio" in os.path.basename(tsv) else "video"
-        with open(tsv, encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                c = line.rstrip("\n").split("\t")
-                if len(c) == 2:
-                    yield c[0], c[1], kind
+    with open(catalog, newline="", encoding="utf-8", errors="ignore") as f:
+        for r in csv.reader(f):
+            if len(r) != 5:
+                raise ValueError("catalog.csv rows must have five columns")
+            # header: year,type,url,host,source_post -> skipped via r[1]
+            if r[1] in ("audio", "video"):
+                yield r[2], r[4], r[1]
 
 
 def import_catalog(dump_dir, database):

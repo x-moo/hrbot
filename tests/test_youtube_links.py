@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from archive.import_dump import import_catalog
@@ -56,8 +57,10 @@ class ImportTests(unittest.TestCase):
     def test_import_stores_youtube_links_in_their_own_table(self):
         result = import_catalog(self.dump, self.db)
         self.assertEqual(result["videos"], 1)
-        self.assertEqual(Archive(self.db).videos_for(POST), [VIDEO])
-        with sqlite3.connect(self.db) as db:
+        archive = Archive(self.db)
+        with closing(archive.db):
+            self.assertEqual(archive.videos_for(POST), [VIDEO])
+        with closing(sqlite3.connect(self.db)) as db:
             youtube_rows = db.execute(
                 "SELECT COUNT(*) FROM media WHERE url LIKE '%youtube%'"
             ).fetchone()[0]
@@ -69,11 +72,26 @@ class ImportTests(unittest.TestCase):
         self._videos(f'"{POST}","{VIDEO}"', f'"{POST}","{VIDEO}"')
         self.assertEqual(import_catalog(self.dump, self.db)["videos"], 1)
 
-    def test_dump_without_a_videos_file_still_imports(self):
+    def test_dump_without_a_videos_file_is_rejected(self):
         (self.dump / "csv" / "videos.csv").unlink()
+        with self.assertRaises(FileNotFoundError):
+            import_catalog(self.dump, self.db)
+
+    def test_videos_file_requires_the_current_header(self):
+        path = self.dump / "csv" / "videos.csv"
+        for contents in ("", "old_post,old_url\n"):
+            with self.subTest(contents=contents):
+                path.write_text(contents)
+                with self.assertRaisesRegex(ValueError, "videos.csv"):
+                    import_catalog(self.dump, self.db)
+
+    def test_header_only_videos_file_imports_without_references(self):
+        self._videos()
         result = import_catalog(self.dump, self.db)
         self.assertEqual(result["videos"], 0)
-        self.assertEqual(Archive(self.db).videos_for(POST), [])
+        archive = Archive(self.db)
+        with closing(archive.db):
+            self.assertEqual(archive.videos_for(POST), [])
 
     def test_lookalike_video_urls_are_skipped(self):
         self._videos(
@@ -82,10 +100,14 @@ class ImportTests(unittest.TestCase):
         )
         self.assertEqual(import_catalog(self.dump, self.db)["videos"], 0)
 
-    def test_repository_tolerates_databases_without_the_table(self):
-        with sqlite3.connect(self.db) as db:
-            db.execute("CREATE TABLE media (id INTEGER PRIMARY KEY, url TEXT)")
-        self.assertEqual(Archive(self.db).videos_for(POST), [])
+    def test_repository_rejects_databases_without_the_video_table(self):
+        import_catalog(self.dump, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE video")
+        archive = Archive(self.db)
+        with closing(archive.db):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "no such table: video"):
+                archive.videos_for(POST)
 
 
 if __name__ == "__main__":

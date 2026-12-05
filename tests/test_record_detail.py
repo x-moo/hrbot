@@ -45,7 +45,7 @@ class DetailTests(unittest.TestCase):
         item = markup['inline_keyboard'][0][0]
         self.assertTrue(item['callback_data'].startswith('item:'))
         key = item['callback_data'].split(':', 1)[1]
-        with patch.object(app, 'tg_call', self.api), patch.object(app, 'start_leech') as start:
+        with patch.object(app, 'tg_call', self.api), patch.object(app._download_service(), 'start') as start:
             app._push('test', 7, text, markup)
             self.tap(item['callback_data'])
             start.assert_not_called()
@@ -75,7 +75,7 @@ class DetailTests(unittest.TestCase):
         ]
         self.db.search_page.return_value = (page_rows, 12)
         spec = {'kind': 'search', 'terms': ['test']}
-        with patch.object(app, 'tg_call', self.api), patch.object(app, 'start_leech') as start:
+        with patch.object(app, 'tg_call', self.api), patch.object(app._download_service(), 'start') as start:
             app._send_view('test', 7, spec, 2, self.db)
             original = self.latest_screen()
             self.assertIn('page 2/3', original['text'])

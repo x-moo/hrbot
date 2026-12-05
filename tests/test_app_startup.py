@@ -2,11 +2,12 @@
 
 import os
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from bot import app
+from archive.import_dump import import_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,18 +65,21 @@ class AppStartupTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as directory:
             database = Path(directory) / "archive.db"
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
-            db.close()
             calls = []
 
             def repair():
                 calls.append("refresh")
-                with sqlite3.connect(database) as db:
-                    db.execute(
-                        "CREATE TABLE media (url TEXT, post TEXT, kind TEXT, year INT, month INT, day INT, slug TEXT, fname TEXT)"
-                    )
-                db.close()
+                dump = Path(directory) / "dump"
+                (dump / "csv").mkdir(parents=True)
+                (dump / "csv" / "catalog.csv").write_text(
+                    "year,type,url,host,source_post\n"
+                    "2026,audio,https://media.example/a.mp3,media.example,"
+                    "https://site.example/2026/11/fajr-24th.html\n"
+                )
+                (dump / "csv" / "videos.csv").write_text("source_post,video_url\n")
+                import_catalog(dump, database)
 
             with (
                 patch.dict(
@@ -114,9 +118,8 @@ class AppStartupTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as directory:
             database = Path(directory) / "archive.db"
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
-            db.close()
             with (
                 patch.dict(
                     os.environ,

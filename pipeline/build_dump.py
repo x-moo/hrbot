@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage 4 -- assemble the tidy dump tree from all collection routes.
 
-    python3 build_dump.py --posts posts.txt --feeds feeds/ --feeds feeds2/ \
+    python3 -m pipeline.build_dump --posts posts.txt --feeds feeds/ --feeds feeds2/ \
         --page-tsv missing_post_media.tsv --out haramain/
 
 Inputs (posts required; feeds and scraped rows may be combined):
@@ -24,26 +24,22 @@ import html
 import os
 import re
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pipeline.common import (DISALLOWED, MEDIA_RE, classify,  # noqa: E402
-                             extract_videos, host_of, is_bad_host,
-                             read_lines, year_of)
+from .common import (DISALLOWED, MEDIA_RE, classify, extract_videos, host_of,
+                     is_bad_host, read_lines, year_of)
 
 ITEM_RE = re.compile(r"<item>(.*?)</item>", re.S)
 LINK_RE = re.compile(r"<link>(.*?)</link>", re.S)
-TITLE_RE = re.compile(r"<title>(.*?)</title>", re.S)
-PUB_RE = re.compile(r"<pubDate>(.*?)</pubDate>", re.S)
 MONTH_PAGE_RE = re.compile(r"[0-9]{6}_p[0-9]+\.xml")
 
 
 def parse_feed_files(dirs):
     """-> (posts_seen, audio_by_post, video_by_post, youtube_by_post, items)."""
-    posts_seen = {}
+    posts_seen = set()
     audio, video = collections.defaultdict(list), collections.defaultdict(list)
+    seen_audio, seen_video = collections.defaultdict(set), collections.defaultdict(set)
     youtube = collections.defaultdict(list)
     items = 0
     files = []
@@ -67,14 +63,11 @@ def parse_feed_files(dirs):
                 continue
             if is_global:
                 global_posts.add(url)
-            if url not in posts_seen:
-                T, P = TITLE_RE.search(it), PUB_RE.search(it)
-                posts_seen[url] = (html.unescape(T.group(1)).strip() if T else "",
-                                   P.group(1).strip() if P else "")
+            posts_seen.add(url)
             dec = html.unescape(it)
             for u in MEDIA_RE.findall(dec):
                 classify(u.rstrip('.,;"'), audio[url], video[url],
-                         set(audio[url]), set(video[url]))
+                         seen_audio[url], seen_video[url])
             for link in extract_videos(dec):
                 if link not in youtube[url]:
                     youtube[url].append(link)
@@ -86,6 +79,7 @@ def parse_page_tsv(path, audio, video):
     rows, covered = 0, 0
     if not path:
         return 0, 0
+    seen = {}
     with open(path) as f:
         for line in f:
             cols = line.rstrip("\n").split("\t")
@@ -94,7 +88,10 @@ def parse_page_tsv(path, audio, video):
             u, p = cols
             rows += 1
             had_media = bool(audio.get(p) or video.get(p))
-            classify(u, audio[p], video[p], set(audio[p]), set(video[p]))
+            if p not in seen:
+                seen[p] = set(audio[p]), set(video[p])
+            seen_audio, seen_video = seen[p]
+            classify(u, audio[p], video[p], seen_audio, seen_video)
             if not had_media and (audio[p] or video[p]):
                 covered += 1
     return rows, covered

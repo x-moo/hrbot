@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ class ArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as directory:
             base = Path(directory)
             (base / "csv").mkdir()
+            (base / "csv" / "videos.csv").write_text("source_post,video_url\n")
             with (base / "csv/catalog.csv").open("w", newline="") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(["year", "kind", "url", "host", "source_post"])
@@ -36,7 +38,8 @@ class ArchiveTests(unittest.TestCase):
             subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "import_dump.py"),
+                    "-m",
+                    "archive.import_dump",
                     "--dump",
                     str(base),
                     "--db",
@@ -62,18 +65,16 @@ class ArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache") as directory:
             database = Path(directory) / "archive.db"
             self.assertFalse(database_usable(database))
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
-            db.close()
             self.assertFalse(database_usable(database))
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 db.execute(
                     "CREATE TABLE media ("
                     "id INTEGER PRIMARY KEY, url TEXT, post TEXT, kind TEXT, "
                     "year INT, month INT, day INT, slug TEXT, fname TEXT)"
                 )
-            db.close()
-            self.assertTrue(database_usable(database))
+            self.assertFalse(database_usable(database))
 
 
 if __name__ == "__main__":

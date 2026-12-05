@@ -12,14 +12,16 @@ pipeline/      Sitemap, RSS, page scraping, dump building and link checks
 deploy/        systemd service template
 docs/          Bot, leech and pipeline guides
 tests/         Offline integration and unit tests
-scripts/       Compatibility wrappers for the old pipeline commands
 config.py      Shared .env loader
 start.sh       Single-command startup: deps, bootstrap, foreground bot
 ```
 
-Root Python scripts remain as compatibility entry points. Implementation belongs in the directories above.
+All commands use the package implementations directly; there are no old-path launchers.
 
 ## Setup and run
+
+Requires **Python 3.12 or newer** (`itertools.batched` is used by the page
+scraper). The offline test suite is verified on Python 3.13.
 
 Run these commands from the repository root:
 
@@ -39,25 +41,23 @@ include the slower page scrape. Logs go to stdout (redirect them if you need a
 file). Set `INSTALL_DEPS=0` to skip the dependency check, `BOOTSTRAP=0` to skip
 the initial harvest.
 
-The original entry points still work:
+Package entry points:
 
 ```bash
-python3 bot.py
-python3 import_dump.py --dump haramain --db archive.db
-python3 leech.py https://example.com/lecture.mp3 -c @archive
-python3 generate_session.py
-bash scripts/run.sh build
+python3 -m bot.app
+python3 -m archive.import_dump --dump haramain --db archive.db
+python3 -m leech.cli https://example.com/lecture.mp3 -c @archive
+python3 -m leech.generate_session
+bash pipeline/run.sh build
 ```
-
-Canonical module commands are `python3 -m bot.app`, `python3 -m archive.import_dump`, `python3 -m leech.cli`, and `python3 -m leech.generate_session`. Run the pipeline with `bash pipeline/run.sh <stage>`.
 
 ## Configuration and runtime files
 
 `.env` is read from the repository root, with the current directory as fallback; existing process environment values win. See [.env.example](.env.example).
 
-Default runtime paths remain compatible: `archive.db`, `downloads/`, `work/`, and `haramain/` live beneath the repository root. They are ignored by Git. Page-fetch scratch files are created in the working directory and cleaned up; label-export scratch files stay beside the pipeline scripts. Neither pipeline uses `/tmp`.
+Default runtime paths: `archive.db`, `downloads/`, `work/`, and `haramain/` live beneath the repository root. They are ignored by Git. Page-fetch and label-export scratch files use the checkout working directory and are cleaned up. Neither pipeline uses `/tmp`.
 
-`WORK` and `OUT` override pipeline paths; use absolute paths for overrides. `DB_PATH` and `DOWNLOAD_DIR` configure the other runtime locations. The dump builder validates inputs and stages a replacement before publishing it. `OUT` must be a dedicated dump directory, not an input directory or the checkout. Failed builds keep the previous dump.
+`WORK` and `DUMP` override pipeline paths; use absolute paths for overrides. `DB_PATH` and `DOWNLOAD_DIR` configure the other runtime locations. The dump builder validates inputs and stages a replacement before publishing it. `DUMP` must be a dedicated dump directory, not an input directory or the checkout. Failed builds keep the previous dump.
 
 Automatic refresh defaults to **03:00 UTC** when `DB_UPDATE_TIME` is absent.
 Set `DB_UPDATE_TIME=` explicitly to disable it. On startup the background worker
@@ -91,8 +91,7 @@ audio tracks. Open the original on Archive.org or tap **Download** to receive
 the selected track in the same Telegram chat. `/imaams` is in Telegram's
 command menu, not the `/start` screen. Metadata is cached in dedicated tables inside
 `archive.db` (or the configured `DB_PATH`); no Archive.org API key or new environment
-variable is needed. Existing `imaams-cache.db` and `taraweeh-cache.db` data is migrated
-on first catalog use; the old files are retained for rollback.
+variable is needed. Separate cache files are not imported or modified.
 See [the bot guide](docs/BOT.md#quran-recitations-imaams) for cache and navigation details.
 
 ## Taraweeh archives
@@ -117,7 +116,7 @@ See [the bot guide](docs/BOT.md#taraweeh--taraweeh) for navigation details.
 mkdir -p .cache/tmp
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q archive bot leech pipeline config.py
-bash -n start.sh pipeline/*.sh scripts/*.sh
+bash -n start.sh pipeline/*.sh
 ```
 
 Tests use local fixtures and keep temporary directories in `.cache/` beneath this checkout. No Telegram credentials or live archive are required. Install `requirements.txt` first.

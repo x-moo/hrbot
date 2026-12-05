@@ -158,24 +158,27 @@ class TaraweehUiTests(unittest.TestCase):
         self.assertLessEqual(len(data.encode()), 64)
         self.catalog.files.return_value = []
         self.catalog.files.reset_mock()
+        service = Mock()
+        service.start.return_value = ('started', True)
         with patch.object(app, 'tg_call', return_value=True), \
-             patch.object(app, 'start_leech', return_value=('started', True)) as start:
+             patch.object(app, '_download_service', return_value=service):
             app._handle_callback(self.callback(data), Mock(), 'token')
-        self.assertEqual(start.call_args.args[:3], ('token', 2, self.files[5]['url']))
-        self.assertFalse(start.call_args.kwargs['to_self'])
+        self.assertEqual(service.start.call_args.args[:3], ('token', 2, self.files[5]['url']))
+        self.assertFalse(service.start.call_args.kwargs['to_self'])
         self.catalog.files.assert_not_called()
 
     def test_download_rejects_another_chat_and_expired_buttons(self):
         _, markup = self.dispatch('tw:f:madinah:1410:1')
         data = markup['inline_keyboard'][0][1]['callback_data']
+        service = Mock()
         with patch.object(app, 'tg_call', return_value=True) as api, \
-             patch.object(app, 'start_leech') as start:
+             patch.object(app, '_download_service', return_value=service):
             app._handle_callback(self.callback(data, chat=3), Mock(), 'token')
             self.assertTrue(api.call_args.args[2]['show_alert'])
             app._DOWNLOADS[data[4:]]['expires'] = 0
             app._handle_callback(self.callback(data), Mock(), 'token')
             self.assertTrue(api.call_args.args[2]['show_alert'])
-        start.assert_not_called()
+        service.start.assert_not_called()
 
     def test_localized_screens_preserve_literal_titles_and_bound_button_labels(self):
         self.catalog.files.return_value = [{

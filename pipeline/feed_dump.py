@@ -8,8 +8,8 @@ Subcommands:
             posts, and re-fetch ONLY those month windows (published-min/max).
 
 Usage:
-    python3 feed_dump.py global -d feeds/ [--site URL] [--page-size 150]
-    python3 feed_dump.py fill   -d feeds/ --posts posts.txt [--page-size 150] [-j 4]
+    python3 -m pipeline.feed_dump global -d feeds/ [--site URL] [--page-size 150]
+    python3 -m pipeline.feed_dump fill -d feeds/ --posts posts.txt [--page-size 150] [-j 4]
 """
 import argparse
 import concurrent.futures as cf
@@ -17,9 +17,10 @@ import os
 import re
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from xml.etree import ElementTree
+
+from . import common
 
 ITEM_RE = re.compile(r"<item>", re.I)
 LINK_RE = re.compile(r"<link>\s*([^<]+?)\s*</link>", re.I)
@@ -31,12 +32,11 @@ def fetch(url, timeout=90, tries=3):
     last = None
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read().decode("utf-8", "ignore")
+            return common.fetch_text(url, timeout=timeout)
         except Exception as e:                      # noqa: BLE001
             last = e
-            time.sleep(3 + i * 4)
+            if i + 1 < tries:
+                time.sleep(3 + i * 4)
     raise RuntimeError(f"fetch failed after {tries} tries: {url} ({last})")
 
 

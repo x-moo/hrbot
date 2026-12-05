@@ -7,7 +7,7 @@ from bot.commands import command_list
 
 class ArchiveDownloadTests(unittest.TestCase):
     def test_free_url_command_cannot_download(self):
-        with patch.object(app, 'start_leech') as start, patch.object(app, 'send'):
+        with patch.object(app._download_service(), 'start') as start, patch.object(app, 'send'):
             app._handle_update({'message': {'chat': {'id': 7},
                                'text': '/dl https://example.org/free.mp3'}}, Mock(), 'test')
         start.assert_not_called()
@@ -20,7 +20,7 @@ class ArchiveDownloadTests(unittest.TestCase):
         def callback(chat):
             return {'id': 'tap', 'data': data, 'message': {
                 'message_id': 3, 'chat': {'id': chat, 'type': 'private'}}}
-        with patch.object(app, 'start_leech', return_value=('started', True)) as start, patch.object(app, 'tg_call'), patch.object(app, 'send') as send:
+        with patch.object(app._download_service(), 'start', return_value=('started', True)) as start, patch.object(app, 'tg_call'), patch.object(app, 'send') as send:
             app._handle_callback(callback(8), Mock(), 'test')
             start.assert_not_called()
             app._handle_callback(callback(7), Mock(), 'test')
@@ -29,7 +29,7 @@ class ArchiveDownloadTests(unittest.TestCase):
             send.assert_not_called()
         self.assertLessEqual(len(data.encode()), 64)
         app._DOWNLOADS[data[4:]]['expires'] = 0
-        with patch.object(app, 'start_leech') as start, patch.object(app, 'tg_call'):
+        with patch.object(app._download_service(), 'start') as start, patch.object(app, 'tg_call'):
             app._handle_callback(callback(7), Mock(), 'test')
             start.assert_not_called()
 
@@ -39,7 +39,7 @@ class ArchiveDownloadTests(unittest.TestCase):
         update = {'id': 'tap', 'data': data, 'message': {
             'message_id': 3, 'chat': {'id': 7, 'type': 'private'}}}
         reason = 'This recording is already queued.'
-        with patch.object(app, 'start_leech', return_value=(reason, False)), \
+        with patch.object(app._download_service(), 'start', return_value=(reason, False)), \
                 patch.object(app, 'send') as send, patch.object(app, 'tg_call'):
             app._handle_callback(update, Mock(), 'test')
         send.assert_called_once_with('test', 7, reason)

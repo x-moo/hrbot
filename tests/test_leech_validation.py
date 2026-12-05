@@ -10,6 +10,21 @@ from leech import cli
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class CredentialValidationTests(unittest.TestCase):
+    def test_sync_boundary_uses_orchestrator_credential_errors_before_download(self):
+        for env, message in (
+            ({}, 'TELEGRAM_API / TELEGRAM_HASH missing (my.telegram.org)'),
+            ({'TELEGRAM_API': '1', 'TELEGRAM_HASH': 'test'},
+             'need BOT_TOKEN or USER_SESSION_STRING to upload'),
+        ):
+            with self.subTest(env=env), patch.dict('os.environ', env, clear=True), \
+                    patch.object(cli, 'download') as download:
+                with self.assertRaises(RuntimeError) as caught:
+                    cli.run_leech_sync('https://example/file', chat=7)
+                self.assertEqual(str(caught.exception), message)
+                download.assert_not_called()
+
+
 class ValidationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         (ROOT / '.cache').mkdir(exist_ok=True)
@@ -17,7 +32,7 @@ class ValidationTests(unittest.IsolatedAsyncioTestCase):
         self.source = Path(directory) / 'test.mp3'
         self.source.write_bytes(b'audio')
         self.args = SimpleNamespace(out=directory, name='test.mp3',
-            url='https://example/test.mp3', chat='7', header=[], jobs=4,
+            url='https://example/test.mp3', chat='7', header=[],
             split_size=None, thumb=None, on_line=None, no_split=True,
             dry_run=False, keep=False, as_doc=False)
         self.enterContext(patch.dict('os.environ', {'TELEGRAM_API': '1',

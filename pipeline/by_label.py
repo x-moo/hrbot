@@ -10,10 +10,10 @@ Subcommands:
     summary  One index.md across every group already dumped.
 
 Typical use:
-    python3 by_label.py menu
-    python3 by_label.py show
-    python3 by_label.py dump "Daily Salaah Recordings" \
-        --feeds ../work/feeds --page-tsv ../work/page_media.tsv --out ../haramain/labels
+    python3 -m pipeline.by_label menu
+    python3 -m pipeline.by_label show
+    python3 -m pipeline.by_label dump "Daily Salaah Recordings" \
+        --feeds work/feeds --page-tsv work/page_media.tsv --out haramain/labels
 
 Media comes from the feed items (which carry <category> labels) plus any
 page-scraped TSV rows for the same posts; a post with no feed item carries
@@ -28,10 +28,9 @@ import json
 import os
 import re
 import sys
-import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pipeline.common import MEDIA_RE, classify  # noqa: E402
+from . import common
+from .common import MEDIA_RE, classify
 
 ITEM_RE = re.compile(r"<item>(.*?)</item>", re.S)
 LINK_RE = re.compile(r"<link>\s*([^<]+?)\s*</link>", re.I)
@@ -46,9 +45,7 @@ GROUP_PAGE = f"{SITE}/search/label/Daily%20Salaah%20Recordings"
 
 
 def fetch(url, timeout=60):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read().decode("utf-8", "ignore")
+    return common.fetch_text(url, timeout=timeout)
 
 
 def strip_tags(s):
@@ -308,11 +305,11 @@ def main():
     d.add_argument("--feeds", action="append", default=[], required=True,
                    help="feed dir (repeatable)")
     d.add_argument("--page-tsv", help="page-scraped media TSV")
-    d.add_argument("--out", default="../haramain/labels")
+    d.add_argument("--out", default="haramain/labels")
     d.set_defaults(func=cmd_dump)
 
     u = sub.add_parser("summary", help="index.md across all dumped groups")
-    u.add_argument("--out", default="../haramain/labels")
+    u.add_argument("--out", default="haramain/labels")
     u.set_defaults(func=cmd_summary)
 
     args = ap.parse_args()

@@ -48,26 +48,24 @@ class TgError(RuntimeError):
         super().__init__(f"tg {method}: {self.description}")
 
 
-def tg_call(token, method, payload=None, timeout=30, tries=3, _retried=0):
+def tg_call(token, method, payload=None, timeout=30, tries=3):
     """POST one Bot API call and return `result`. Retries 429 flood control."""
     if payload is None:
         payload = {}
-    try:
-        r = requests.post(API.format(token=token, method=method),
-                          json=payload, timeout=timeout)
-        data = r.json()
-    except (requests.RequestException, ValueError) as e:
-        raise TgError(method, {"error_code": 0, "description": str(e)}) from e
-
-    if data.get("ok"):
-        return data["result"]
-
-    err = TgError(method, data)
-    # retry_after can legitimately be 0 -> test `is not None`, never truthiness
-    if err.retry_after is not None and _retried < tries:
+    for attempt in range(max(0, tries) + 1):
+        try:
+            r = requests.post(API.format(token=token, method=method),
+                              json=payload, timeout=timeout)
+            data = r.json()
+        except (requests.RequestException, ValueError) as e:
+            raise TgError(method, {"error_code": 0, "description": str(e)}) from e
+        if data.get("ok"):
+            return data["result"]
+        err = TgError(method, data)
+        # A zero-second flood wait is still an explicit rejection.
+        if err.retry_after is None or attempt >= tries:
+            raise err
         time.sleep(err.retry_after + 0.3)
-        return tg_call(token, method, payload, timeout, tries, _retried + 1)
-    raise err
 
 
 def _send_one(token, chat, part, with_format):

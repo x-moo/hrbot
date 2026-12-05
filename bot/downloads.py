@@ -12,6 +12,7 @@ import os
 from bot.i18n import translate
 from bot.jobs import Job, JobRejected, JobState
 from bot.telegram import NO_PREVIEW, TgError
+from bot.ui import format_bytes
 from leech.utils import media_kind, redact
 
 
@@ -111,15 +112,6 @@ def progress_text(line):
     return line
 
 
-def format_bytes(count):
-    value = float(count)
-    for unit in ('B', 'KB', 'MB', 'GB'):
-        if value < 1024 or unit == 'GB':
-            return f'{value:.0f} B' if unit == 'B' else f'{value:.1f} {unit}'
-        value /= 1024
-    return f'{value:.1f} GB'
-
-
 class DownloadService:
     def __init__(self, *, registry, executor, api, notify, root, card=None):
         self.registry = registry
@@ -169,10 +161,13 @@ class DownloadService:
     def status(self, job):
         """Best-effort, rate-limited edits; never sleep or retry flood waits."""
         with job.ui_lock:
-            text = self.text(job)
+            if job.status_disabled or job.message_id is None:
+                return
             now = time.monotonic()
-            if (job.status_disabled or job.message_id is None or text == job.last_text or
-                    now - job.last_edit < 3):
+            if now - job.last_edit < 3:
+                return
+            text = self.text(job)
+            if text == job.last_text:
                 return
             job.last_edit = now
             try:
@@ -284,8 +279,7 @@ class DownloadService:
             text = self.control(action, chat, args[0] if args else None)
         self.api(token, 'sendMessage', {'chat_id': chat, 'text': text, **NO_PREVIEW}, tries=0)
 
-    def start(self, token, chat, url, name, split_size, thumb, as_doc, to_self,
-              *, runner=None):
+    def start(self, token, chat, url, name, split_size, thumb, as_doc, to_self):
         try:
             job = self.registry.add(token=token, chat=chat, url=url, name=name,
                                     split_size=split_size, thumb=thumb,
@@ -317,7 +311,7 @@ class DownloadService:
                     except Exception:
                         self._workers -= 1
                 return f'#{job.id} · {self.state_label(job)}', False
-            self._pending.append((job, copy_context(), runner))
+            self._pending.append((job, copy_context()))
             if self._pending and self._workers < WORKERS:
                 self._workers += 1
                 try:
@@ -349,41 +343,21 @@ class DownloadService:
                 job, context = notice
                 context.run(self.finish, job)
                 continue
-            job, context, runner = entry
+            job, context = entry
             if not self.registry.begin(job):
                 context.run(self.finish, job)
                 continue
             try:
-                context.run(runner or self.run, job, job.url, job.chat, job.name,
-                            job.split_size, job.thumb, job.as_doc, job.to_self)
+                context.run(self.run, job)
             except (Exception, SystemExit) as error:
                 job.error = error_summary(error)
                 self.registry.complete(job, JobState.FAILED)
                 context.run(self.finish, job)
 
-    @staticmethod
-    def adapt(job, *, url='', chat=0):
-        """Narrow compatibility for callers predating typed lifecycle jobs."""
-        if isinstance(job, Job):
-            return job
-        if '_typed_job' in job:
-            return job['_typed_job']
-        fields = ('token', 'chat', 'url', 'lines', 'files', 'error', 'note', 'message_id')
-        values = {key: job[key] for key in fields if key in job}
-        values.setdefault('token', '')
-        values.setdefault('chat', chat)
-        values.setdefault('url', url)
-        typed = Job(id=job['id'], **values)
-        job['_typed_job'] = typed
-        return typed
-
-    def run(self, job, url, chat, name, split_size, thumb, as_doc, to_self,
-            *, finish=None):
+    def run(self, job: Job):
         """Run the transfer boundary on a worker with scoped controls."""
-        job = self.adapt(job, url=url, chat=chat)
-        finalizer = finish or self.finish
         if job.state.terminal:
-            finalizer(job)
+            self.finish(job)
             return
         if job.state is JobState.QUEUED:
             self.registry.begin(job)
@@ -411,8 +385,9 @@ class DownloadService:
             with transfer_control(cancel_event=job.cancel_event, on_stage=stage), untrusted_downloads():
                 check_cancelled()
                 files = leech.run_leech_sync(
-                    url, chat=chat, name=name, split_size=split_size, thumb=thumb,
-                    as_doc=as_doc, to_self=to_self, progress=note, target_dir=str(target))
+                    job.url, chat=job.chat, name=job.name, split_size=job.split_size,
+                    thumb=job.thumb, as_doc=job.as_doc, to_self=job.to_self,
+                    progress=note, target_dir=str(target))
             job.files = [str(path) for path in files]
             self.registry.complete(job, JobState.SUCCEEDED)
         except (ImportError, SystemExit) as error:
@@ -437,7 +412,7 @@ class DownloadService:
                     target.rmdir()  # Never remove unconfirmed/retained media.
                 except OSError:
                     pass
-            finalizer(job)
+            self.finish(job)
 
     def receipt_lines(self, job):
         """Describe confirmed delivery without exposing internal errors or paths."""
@@ -464,16 +439,8 @@ class DownloadService:
             lines.append(translate('Files kept on server: {files}').format(files=names))
         return [redact(line) for line in lines]
 
-    def finish(self, job):
-        """Release exactly once before best-effort final notifications."""
-        legacy = job if isinstance(job, dict) else None
-        job = self.adapt(job)
-        if not job.state.terminal:
-            state = JobState.FAILED if job.error or job.note else JobState.SUCCEEDED
-            self.registry.complete(job, state)
-        if legacy is not None:
-            with legacy['lock']:
-                legacy['pool'].pop(job.id, None)
+    def finish(self, job: Job):
+        """Claim a terminal job exactly once before best-effort notifications."""
         if not self.registry.claim_finalization(job):
             return
         try:

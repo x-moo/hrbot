@@ -34,10 +34,10 @@ class CatchUpTests(unittest.TestCase):
 
     def test_fresh_and_stale_imports(self):
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            path = self.make_db(Path(tmp) / 'archive.db', datetime.now().isoformat())
+            path = self.make_db(Path(tmp) / 'archive.db', datetime.now(timezone.utc).isoformat())
             self.assertFalse(update.needs_refresh(path))
             db = sqlite3.connect(path)
-            old = (datetime.now() - timedelta(hours=25)).isoformat()
+            old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
             db.execute("UPDATE meta SET v=? WHERE k='built'", (old,))
             db.commit()
             db.close()
@@ -46,13 +46,13 @@ class CatchUpTests(unittest.TestCase):
 
     def test_refresh_if_stale_runs_update_only_when_needed(self):
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            path = self.make_db(Path(tmp) / 'archive.db', datetime.now().isoformat())
+            path = self.make_db(Path(tmp) / 'archive.db', datetime.now(timezone.utc).isoformat())
             logs = []
             with patch.dict(os.environ, {'DB_UPDATE_MAX_AGE_HOURS': '24'}, clear=True), \
                  patch.object(update, 'run_update') as run:
                 self.assertFalse(update.refresh_if_stale(path, logger=logs.append))
                 run.assert_not_called()
-                old = (datetime.now() - timedelta(days=2)).isoformat()
+                old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
                 db = sqlite3.connect(path)
                 db.execute("UPDATE meta SET v=? WHERE k='built'", (old,))
                 db.commit()
@@ -61,6 +61,12 @@ class CatchUpTests(unittest.TestCase):
                 run.assert_called_once()
             self.assertIn('database is stale — running catch-up update', logs)
             self.assertIn('catch-up update complete', logs)
+
+    def test_naive_import_timestamp_requires_refresh(self):
+        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+            path = self.make_db(Path(tmp) / 'archive.db', datetime.now().isoformat())
+            self.assertIsNone(update.db_built_at(path))
+            self.assertTrue(update.needs_refresh(path))
 
     def test_worker_runs_startup_catch_up_before_the_timer(self):
         from bot.scheduler import DailyWorker

@@ -30,7 +30,7 @@ class TransferDownloadTests(unittest.TestCase):
             with patch('urllib.request.OpenerDirector.open', return_value=response), \
                     transfer_control(cancel_event=cancel, on_stage=stages.append):
                 with self.assertRaises(TransferCancelled):
-                    downloader.download_python('https://example/file', directory, 'file', [])
+                    downloader.download('https://example/file', directory, 'file', [])
             self.assertEqual(list(Path(directory).iterdir()), [])
             self.assertEqual(stages, ['downloading'])
 

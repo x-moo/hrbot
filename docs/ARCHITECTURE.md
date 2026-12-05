@@ -20,8 +20,8 @@
 - `leech/cli.py`, `session.py`: orkestrasi split/MTProto; lifecycle upload
   diserialisasi dan timeout ambigu tidak dikirim ulang secara buta.
 - `bot/imaams.py` / `imaams_ui.py`: katalog reciter dan cache metadata di tabel
-  khusus database arsip, memakai layanan download yang sama. Cache lama dari
-  file terpisah dimigrasikan saat katalog pertama kali dibuka; file asli dipertahankan.
+  khusus database arsip, memakai layanan download yang sama. Katalog Taraweeh
+  memakai database dan presenter bersama. Tidak ada impor cache file terpisah.
 - `bot/scheduler.py`: state machine jadwal UTC yang dapat di-step tanpa thread
   dalam test; retry terbatas backoff, wait bisa dihentikan.
 - `bot/update.py`: lock lintas proses, deadline keseluruhan, subprocess group,
@@ -31,12 +31,13 @@
   indeks, `meta.built` UTC, dan agregat pra-hitung (`meta.stats`: total, URL
   unik, rentang tahun, per-kind, per-tahun) dalam satu transaksi WAL. Tabel
   `media` untuk unduhan, tabel `video` untuk referensi YouTube (hanya link,
-  tidak diunduh).
-- `archive/repository.py`: query read-only; `stats()`/`years()` memakai
-  `meta.stats` bila ada (fallback SQL untuk dump lama) dan di-cache berdasarkan
-  `PRAGMA data_version` dengan invalidasi pada commit eksternal;
-  `videos_for(post)` mengembalikan link YouTube dan tetap aman pada dump lama
-  tanpa tabel itu.
+  tidak diunduh). Input wajib `csv/catalog.csv` lima kolom dan `csv/videos.csv`
+  (boleh hanya header); tidak ada fallback impor TSV.
+- `archive/repository.py`: query read-only dengan satu kontrak skema saat ini:
+  `media`, `video`, serta `meta.rows`, timestamp aware `meta.built`, dan agregat
+  lengkap `meta.stats`. `stats()`/`years()` memakai agregat yang di-cache menurut
+  `PRAGMA data_version`; commit eksternal menginvalidasi cache. Skema lama atau
+  metadata tidak lengkap ditolak, bukan dilayani lewat fallback SQL.
 
 ## Auto-update
 
@@ -44,7 +45,7 @@
 start.sh
   ├─ validasi dan dependency
   ├─ DB hilang → python -m bot.update (bootstrap)
-  └─ exec bot.py
+  └─ exec python -m bot.app
        ├─ polling Telegram (main thread)
        └─ DailyWorker (maintenance thread)
             ├─ startup: terakhir import < jadwal terakhir ATAU umur >= max age

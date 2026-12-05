@@ -1,6 +1,6 @@
 # Telegram leech — download a URL, upload it to Telegram
 
-`leech.py` streams a direct URL with a **bounded Python downloader** and uploads the result to a
+`leech.cli` streams a direct URL with a **bounded Python downloader** and uploads the result to a
 chat over **MTProto** (kurigram). Large files are split into parts before
 uploading.
 
@@ -18,7 +18,7 @@ pip install -r requirements.txt      # requests + kurigram + tgcrypto
 # No aria2c or apt/root access is required.
 ```
 
-Two ways to use it: standalone (`python3 leech.py <url>`) or through the bot archive download buttons — see `BOT.md`.
+Two ways to use it: standalone (`python3 -m leech.cli <url>`) or through the bot archive download buttons — see `BOT.md`.
 
 ## Configure
 
@@ -43,22 +43,22 @@ cp .env.example .env && nano .env
 Generate a user session once:
 
 ```bash
-python3 generate_session.py
+python3 -m leech.generate_session
 ```
 
 ## Run
 
 ```bash
-python3 leech.py <url> -c @mychannel
+python3 -m leech.cli <url> -c @mychannel
 ```
 
 Examples:
 
 ```bash
-python3 leech.py https://example.com/lecture.mp3 -c @archive
-python3 leech.py https://example.com/lecture.mp3 -c -1001234567890 -n fajr.mp3
-python3 leech.py https://host/file.zip -c @archive --as-doc -H "Referer: https://site/"
-python3 leech.py https://host/big.mkv -c @archive -s 1900mb -t thumb.jpg
+python3 -m leech.cli https://example.com/lecture.mp3 -c @archive
+python3 -m leech.cli https://example.com/lecture.mp3 -c -1001234567890 -n fajr.mp3
+python3 -m leech.cli https://host/file.zip -c @archive --as-doc -H "Referer: https://site/"
+python3 -m leech.cli https://host/big.mkv -c @archive -s 1900mb -t thumb.jpg
 ```
 
 | flag | meaning |
@@ -67,7 +67,6 @@ python3 leech.py https://host/big.mkv -c @archive -s 1900mb -t thumb.jpg
 | `-o, --out` | download directory |
 | `-n, --name` | output file name |
 | `-H, --header` | extra request header, repeatable |
-| `-j, --jobs` | legacy compatibility option; Python uses one connection |
 | `-s, --split-size` | split threshold (e.g. `1900mb`) |
 | `--no-split` | never split; upload as one file |
 | `--as-doc` | send as document even for video/audio |
@@ -125,7 +124,7 @@ does not automatically resend a timed-out or otherwise ambiguous upload.
   library retry warning, not final proof of failed delivery. Look for `sent`
   and `done`, or the final failure message. Network failures can still occur.
 
-- **Download backend**: Python streams HTTP/HTTPS/FTP with one connection and bounded memory. All downloads use this backend so resource limits cannot be bypassed by an installed binary. No magnets or resume; the legacy `-j` option is accepted for compatibility but has no effect.
+- **Download backend**: Python streams HTTP/HTTPS/FTP with one connection and bounded memory. All downloads use this backend so resource limits cannot be bypassed by an installed binary. No magnets, resume, or inactive concurrency flags.
 - **Resource limits**: `LEECH_MAX_BYTES` defaults to 536870912 (512 MiB), `LEECH_MIN_FREE_BYTES` to 134217728 (128 MiB), and `LEECH_DOWNLOAD_TIMEOUT` to 1800 seconds. The downloader checks declared and streamed size, free space, and elapsed time between reads. Socket reads time out after at most 60 seconds; a stalled read can overrun the elapsed-time limit by that interval. Partials created by failed jobs are removed. Failed upload files remain for operator inspection, so monitor disk usage.
 - **Redirects**: Authorization, Cookie and Proxy-Authorization headers are removed when a redirect changes origin, including HTTPS-to-HTTP redirects.
 - **Splitting**: files above `LEECH_SPLIT_SIZE` (default 2000 MB) are split

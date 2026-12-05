@@ -38,12 +38,23 @@ class UpdateIntegrationTests(unittest.TestCase):
             update._perform_update(lock_fd)
         calls = run.call_args_list
         self.assertEqual(calls[0].kwargs["env"]["PYTHON"], sys.executable)
-        self.assertEqual(calls[0].kwargs["env"]["OUT"], str(ROOT / "custom-dump"))
+        self.assertEqual(calls[0].kwargs["env"]["DUMP"], str(ROOT / "custom-dump"))
         self.assertIn(str(ROOT / "data/custom.db"), calls[-1].args[0])
         self.assertIn(str(ROOT / "custom-dump"), calls[-1].args[0])
+        self.assertEqual(calls[-1].args[0][:3], [sys.executable, "-m", "archive.import_dump"])
         self.assertTrue(all(call.kwargs["lock_fd"] == lock_fd for call in calls))
         status = json.loads(self.status_path.read_text(encoding="utf-8"))
         self.assertEqual((status["state"], status["stage"]), ("running", "verify"))
+
+    def test_refresh_ignores_obsolete_path_keys(self):
+        with patch.dict(os.environ, {"DB": "old.db", "OUT": "old-dump"}, clear=True), \
+                patch.object(update, "_run_command") as run, \
+                patch.object(update, "_verify_database"):
+            update._perform_update(123)
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["DB_PATH"], str(ROOT / "archive.db"))
+        self.assertEqual(environment["DUMP"], str(ROOT / "haramain"))
+        self.assertEqual(run.call_args.args[0][-2:], ["--db", str(ROOT / "archive.db")])
 
     def test_startup_calls_the_scheduled_callback(self):
         db = Mock()
@@ -138,7 +149,7 @@ class UpdateIntegrationTests(unittest.TestCase):
         wrapper = root / "fake-python"
         wrapper.write_text(
             "#!/usr/bin/env bash\n"
-            'if [ "$1" = "bot.py" ]; then echo FAKE_STARTED; exit 0; fi\n'
+            'if [ "$1" = "-m" ] && [ "$2" = "bot.app" ]; then echo FAKE_STARTED; exit 0; fi\n'
             'if [ "$1" = "-m" ] && [ "$2" = "bot.update" ]; then echo FAKE_HARVEST; exit 0; fi\n'
             'exec "$REAL_PY" "$@"\n'
         )
@@ -177,17 +188,17 @@ class UpdateIntegrationTests(unittest.TestCase):
             self.assertIn("FAKE_STARTED", result.stdout)
             self.assertNotIn("FAKE_HARVEST", result.stdout)
 
-    def test_bootstrap_prefers_db_path_to_legacy_db(self):
+    def test_bootstrap_ignores_obsolete_db_key(self):
         import shutil
 
         with tempfile.TemporaryDirectory(dir=CACHE) as directory:
             root = Path(directory)
             shutil.copy(ROOT / "start.sh", root / "start.sh")
             shutil.copy(ROOT / "config.py", root / "config.py")
-            (root / ".env").write_text("DB_PATH=custom.db\nDB=legacy.db\n")
+            (root / ".env").write_text("DB=legacy.db\n")
             (root / "legacy.db").touch()
             result = self._run_start(root, self._fake_python(root))
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("custom.db missing -> harvesting", result.stdout)
+            self.assertIn("archive.db missing -> harvesting", result.stdout)
             self.assertIn("FAKE_HARVEST", result.stdout)
             self.assertIn("FAKE_STARTED", result.stdout)

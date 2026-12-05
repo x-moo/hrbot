@@ -5,6 +5,7 @@ The media regexes, host exclusions and URL-hygiene rules live here so every
 stage uses one definition.
 """
 import re
+import urllib.request
 from urllib.parse import urlsplit
 
 AUDIO_EXTS = {"mp3", "wma", "m4a", "ogg", "oga", "aac", "flac", "wav", "ra", "ram"}
@@ -41,6 +42,13 @@ EXCLUDED_DOMAINS = ("youtube.com", "youtube-nocookie.com", "youtu.be", "ytimg.co
                     "google.com", "googlevideo.com", "googleusercontent.com",
                     "googleapis.com", "gstatic.com", "ggpht.com")
 GOOGLE_COUNTRY_RE = re.compile(r"(?:^|\.)google\.(?:(?:co|com)\.)?[a-z]{2}\Z")
+
+
+def fetch_text(url, timeout=60):
+    """GET UTF-8 text, ignoring invalid bytes in source pages."""
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read().decode("utf-8", "ignore")
 
 
 def year_of(url):

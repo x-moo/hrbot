@@ -18,7 +18,7 @@ class TransferOutcomeTests(unittest.IsolatedAsyncioTestCase):
         for path in self.files:
             path.write_bytes(b'audio')
         self.args = SimpleNamespace(out=str(self.directory), name='one.mp3',
-            url='https://example/one.mp3', chat='7', header=[], jobs=4,
+            url='https://example/one.mp3', chat='7', header=[],
             split_size=None, thumb=None, on_line=None, no_split=True,
             dry_run=False, keep=False, as_doc=False)
         self.enterContext(patch.dict(os.environ, {'TELEGRAM_API': '1',

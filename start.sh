@@ -23,8 +23,7 @@ except (OSError, ValueError) as exc:
 python = os.environ["PYTHON"]
 # The shell fixes PYTHON before loading dotenv: all probes and children use it.
 os.environ.update({
-    "DB_PATH": str(settings.db_path), "DB": str(settings.db_path),
-    "DUMP": str(settings.dump_path), "OUT": str(settings.dump_path),
+    "DB_PATH": str(settings.db_path), "DUMP": str(settings.dump_path),
     "WORK": str(settings.work_path), "DOWNLOAD_DIR": str(settings.download_dir),
     "PYTHONUNBUFFERED": "1",
 })
@@ -37,21 +36,16 @@ def ensure_deps():
     probe = '''import importlib.metadata as md
 import sys
 missing = []
-for spec in sys.argv[1:]:
-    names = spec.split(":")
-    for name in names:
-        try:
-            md.version(name)
-            break
-        except md.PackageNotFoundError:
-            pass
-    else:
-        missing.append(names[0])
+for name in sys.argv[1:]:
+    try:
+        md.version(name)
+    except md.PackageNotFoundError:
+        missing.append(name)
 print(" ".join(missing))
 '''
     specs = ["requests"]
     if settings.telegram_api is not None:
-        specs.extend(["kurigram:pyrogram:pyrofork", "tgcrypto"])
+        specs.extend(["kurigram", "tgcrypto"])
 
     def missing_deps():
         result = subprocess.run([python, "-c", probe, *specs], check=True,
@@ -77,7 +71,7 @@ try:
         reason = f"{db} already exists" if db.is_file() else f"BOOTSTRAP=0, {db} not rebuilt"
         print(f"[start] skip bootstrap ({reason})", flush=True)
     print("[start] running bot in foreground", flush=True)
-    os.execvp(python, [python, "bot.py"])
+    os.execvp(python, [python, "-m", "bot.app"])
 except subprocess.CalledProcessError as exc:
     print(f"[start] child command failed (exit {exc.returncode})", file=sys.stderr, flush=True)
     sys.exit(exc.returncode if exc.returncode > 0 else 1)

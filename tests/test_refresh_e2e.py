@@ -73,7 +73,7 @@ class RefreshEndToEndTests(unittest.TestCase):
                     "SITE": f"http://127.0.0.1:{server.server_port}",
                     "DB_PATH": str(root / "data/archive.db"),
                     "WORK": str(root / "work"),
-                    "OUT": str(root / "dump"),
+                    "DUMP": str(root / "dump"),
                     "DB_UPDATE_TIMEOUT_SEC": "30",
                     "DB_UPDATE_TIME": "03:00",
                 }
@@ -172,6 +172,7 @@ class RefreshEndToEndTests(unittest.TestCase):
             root = Path(directory)
             (root / "pipeline").mkdir()
             (root / "archive").mkdir()
+            (root / "archive/__init__.py").touch()
             (root / "pipeline/run.sh").write_text("exit 0\n")
             # A zero exit code is not sufficient proof of a committed catalog.
             (root / "archive/import_dump.py").write_text("pass\n")

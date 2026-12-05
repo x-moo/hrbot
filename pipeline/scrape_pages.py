@@ -21,14 +21,13 @@ import argparse
 import collections
 import concurrent.futures as cf
 import html
+from itertools import batched
 import os
 import random
 import subprocess
-import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pipeline.common import extract_media, host_of, ext_of  # noqa: E402
+from .common import extract_media, host_of, ext_of
 
 
 def fetch_page(url, timeout=60, tries=3, ua=True):
@@ -47,7 +46,8 @@ def fetch_page(url, timeout=60, tries=3, ua=True):
             code = f"ERR:curl:{r.returncode}" if r.returncode else (r.stdout.strip() or "000")[-3:]
             if code == "200":
                 break
-            time.sleep(3 + i * 5)
+            if i + 1 < tries:
+                time.sleep(3 + i * 5)
         body = ""
         if code == "200":
             with open(tmp, "rb") as f:
@@ -110,7 +110,8 @@ def cmd_probe(args):
 
 
 def cmd_sweep(args):
-    posts = [l.strip() for l in open(args.list) if l.strip()]
+    with open(args.list) as stream:
+        posts = [line.strip() for line in stream if line.strip()]
     done = list_rows(args.out)          # posts that already yielded media
     todo = [p for p in posts if p not in done]
     print(f"to fetch: {len(todo)} (done: {len(done)})", flush=True)
@@ -121,7 +122,11 @@ def cmd_sweep(args):
 
     codes, rows, with_media = collections.Counter(), 0, 0
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        for i, (url, code, media) in enumerate(ex.map(one, todo), 1):
+        # Executor.map eagerly submits its iterable on Python 3.13. Bound
+        # both queued futures and completed results while keeping input order.
+        results = (result for batch in batched(todo, 2 * args.jobs)
+                   for result in ex.map(one, batch))
+        for i, (url, code, media) in enumerate(results, 1):
             codes[code] += 1
             if media:
                 with_media += 1

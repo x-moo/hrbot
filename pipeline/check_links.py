@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stage 5 -- verify: link health + sanity histograms of the finished dump.
 
-    python3 check_links.py <dump_dir> [-n 120] [--seed 7]
-    python3 check_links.py <dump_dir> --hist
+    python3 -m pipeline.check_links <dump_dir> [-n 120] [--seed 7]
+    python3 -m pipeline.check_links <dump_dir> --hist
 
 --hist prints extension/host breakdowns without hitting the network.
 Otherwise: HEAD-sample N audio URLs and report the alive ratio (2xx/3xx),
@@ -16,8 +16,7 @@ import random
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pipeline.common import host_of, ext_of, read_lines  # noqa: E402
+from .common import host_of, ext_of, read_lines
 
 
 def head(url, timeout=25):

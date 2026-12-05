@@ -2,15 +2,15 @@
 # End-to-end pipeline for the haramain.info media archive.
 # Every stage is independently re-runnable; each step checks its own input.
 #
-#   ./run.sh            # full run into ./haramain
-#   ./run.sh build      # just rebuild the dump from already-collected data
-#   ./run.sh check      # just verify the finished dump
+#   ./pipeline/run.sh        # full run into ./haramain
+#   ./pipeline/run.sh build  # just rebuild the dump from already-collected data
+#   ./pipeline/run.sh check  # just verify the finished dump
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-cd "$(dirname "$0")"
+cd "$ROOT"
 PY=${PYTHON:-python3}
 SITE=${SITE:-http://www.haramain.info}
-OUT=${OUT:-$ROOT/haramain}
+DUMP=${DUMP:-$ROOT/haramain}
 WORK=${WORK:-$ROOT/work}       # collected raw data lives here
 FEEDS="$WORK/feeds"            # stage-2 output (global + month fills)
 FEEDS_EXTRA="$WORK/feeds2"     # optional second feed dir (month-window fills)
@@ -28,34 +28,34 @@ mkdir -p "$WORK"
 
 case "${1:-all}" in
   sitemap)
-    "$PY" sitemap_posts.py --site "$SITE" -o "$POSTS"
+    "$PY" -m pipeline.sitemap_posts --site "$SITE" -o "$POSTS"
     ;;
   feed)
     # NB: `global` paginates serially (no -j flag exists there); only `fill`
     # takes -j. Passing -j to global aborts the whole stage with argparse error.
-    "$PY" feed_dump.py global -d "$FEEDS" --site "$SITE"
-    "$PY" feed_dump.py fill   -d "$FEEDS" --site "$SITE" --posts "$POSTS" -j 4
+    "$PY" -m pipeline.feed_dump global -d "$FEEDS" --site "$SITE"
+    "$PY" -m pipeline.feed_dump fill   -d "$FEEDS" --site "$SITE" --posts "$POSTS" -j 4
     ;;
   scrape)
     # gate on a sample first -- a broken regex and a site with no media
     # both look like zero rows at scale (see docs/pipeline.md step 3)
-    "$PY" scrape_pages.py probe "$POSTS" -n 30
+    "$PY" -m pipeline.scrape_pages probe "$POSTS" -n 30
     ;;
   sweep)
-    "$PY" scrape_pages.py sweep "$POSTS" -o "$PAGES" -j 6
-    "$PY" scrape_pages.py residue "$POSTS" -o "$PAGES" \
+    "$PY" -m pipeline.scrape_pages sweep "$POSTS" -o "$PAGES" -j 6
+    "$PY" -m pipeline.scrape_pages residue "$POSTS" -o "$PAGES" \
         --empty-out "$WORK/posts_without_media.txt" \
         --unfetchable-out "$WORK/posts_unfetchable.txt"
     ;;
   build)
     PAGE_ARGS=()
     if [ -f "$PAGES" ]; then PAGE_ARGS=(--page-tsv "$PAGES"); fi
-    "$PY" build_dump.py --posts "$POSTS" "${FEED_ARGS[@]}" \
-        "${PAGE_ARGS[@]}" --out "$OUT" --site "$SITE"
+    "$PY" -m pipeline.build_dump --posts "$POSTS" "${FEED_ARGS[@]}" \
+        "${PAGE_ARGS[@]}" --out "$DUMP" --site "$SITE"
     ;;
   check)
-    "$PY" check_links.py "$OUT" --hist
-    "$PY" check_links.py "$OUT" -n 120
+    "$PY" -m pipeline.check_links "$DUMP" --hist
+    "$PY" -m pipeline.check_links "$DUMP" -n 120
     ;;
   all)
     bash "$ROOT/pipeline/run.sh" sitemap

@@ -3,6 +3,19 @@ import unittest
 
 
 class HelperTests(unittest.TestCase):
+    def test_byte_formatting_uses_one_bot_helper(self):
+        from bot import downloads, ui, update
+
+        self.assertFalse(hasattr(update, '_human_size'))
+        self.assertIs(downloads.format_bytes, ui.format_bytes)
+        self.assertIs(update.format_bytes, ui.format_bytes)
+        for value, expected in (
+            (0, '0 B'), (1023, '1023 B'), (1024, '1.0 KB'),
+            (1536, '1.5 KB'), (1048576, '1.0 MB'), (1073741824, '1.0 GB'),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(ui.format_bytes(value), expected)
+
     def test_telegram_chunking_preserves_short_lines(self):
         from bot.telegram import chunk_text
         self.assertEqual(chunk_text(['abc', 'def', 'ghi'], limit=7), ['abc\ndef', 'ghi'])

@@ -6,11 +6,8 @@ from unittest.mock import patch
 
 class JobRegistryTests(unittest.TestCase):
     def setUp(self):
-        environment = patch.dict('os.environ', {'LEECH_QUEUE_SIZE': '10'})
-        environment.start()
-        self.addCleanup(environment.stop)
         self.jobs = importlib.import_module('bot.jobs')
-        self.registry = self.jobs.JobRegistry()
+        self.registry = self.jobs.JobRegistry(capacity=10)
 
     def add(self, chat=7, url='https://example.org/a'):
         return self.registry.add(token='test', chat=chat, url=url)
@@ -42,7 +39,7 @@ class JobRegistryTests(unittest.TestCase):
                     self.add(chat=7)
                 self.registry.begin(job)
 
-    def test_capacity_is_configurable_with_default_ten(self):
+    def test_capacity_limits_admission_at_the_configured_bound(self):
         registry = self.jobs.JobRegistry(capacity=1)
         registry.add(token='t', chat=1, url='a')
         with self.assertRaises(self.jobs.JobRejected):
@@ -116,10 +113,20 @@ class JobRegistryTests(unittest.TestCase):
             self.registry.complete(job, self.jobs.JobState.SUCCEEDED)
         self.assertLessEqual(len(self.registry.history), 100)
 
-    def test_environment_capacity_is_safely_bounded(self):
-        for value, expected in [('2', 2), ('1000', 1000), ('invalid', 10), ('0', 1)]:
-            with self.subTest(value=value), patch.dict('os.environ', {'LEECH_QUEUE_SIZE': value}):
-                self.assertEqual(self.jobs.JobRegistry().capacity, expected)
+    def test_capacity_must_be_supplied_explicitly(self):
+        with self.assertRaises(TypeError):
+            self.jobs.JobRegistry()
+
+    def test_capacity_from_settings_stays_fixed_if_environment_changes(self):
+        from config import Settings
+        settings = Settings.from_env({'LEECH_QUEUE_SIZE': '2'})
+        registry = self.jobs.JobRegistry(capacity=settings.queue_size)
+        with patch.dict('os.environ', {'LEECH_QUEUE_SIZE': 'invalid'}):
+            self.assertEqual(registry.capacity, 2)
+            registry.add(token='t', chat=1, url='a')
+            registry.add(token='t', chat=2, url='b')
+            with self.assertRaisesRegex(self.jobs.JobRejected, 'full'):
+                registry.add(token='t', chat=3, url='c')
 
     def test_invalid_stage_or_completion_cannot_corrupt_lifecycle(self):
         job = self.add()

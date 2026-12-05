@@ -28,13 +28,13 @@ class DownloadSafetyTests(unittest.TestCase):
         for length in (64, None):
             with self.subTest(length=length), patch.dict(os.environ, {'LEECH_MAX_BYTES': '32'}), patch('urllib.request.OpenerDirector.open', return_value=self.response(length)):
                 with self.assertRaisesRegex(RuntimeError, 'maximum download size'):
-                    d.download_python('http://example/file', self.directory, 'file', [])
+                    d.download('http://example/file', self.directory, 'file', [])
             self.assertFalse((self.directory / 'file.part').exists())
 
     def test_disk_reserve(self):
         with patch.object(d.shutil, 'disk_usage', return_value=(1000, 950, 50)), patch.dict(os.environ, {'LEECH_MIN_FREE_BYTES': '100'}):
             with self.assertRaisesRegex(RuntimeError, 'free space'):
-                d.download_python('http://example/file', self.directory, 'file', [])
+                d.download('http://example/file', self.directory, 'file', [])
 
     def test_redirect_strips_credentials(self):
         request = urllib.request.Request('https://one.example/a', headers={'Authorization': 'secret', 'Cookie': 'secret', 'Proxy-Authorization': 'secret'})
@@ -80,7 +80,12 @@ class DownloadSafetyTests(unittest.TestCase):
         response.read.assert_not_called()
         response.close.assert_called()
 
-    def test_default_backend_is_bounded(self):
-        with patch.object(d, 'download_python', return_value=[]) as backend:
-            d.download('http://example/file', self.directory, 'file', [])
-        backend.assert_called_once()
+    def test_single_download_api_creates_directory_and_checks_limits(self):
+        self.assertFalse(hasattr(d, 'download_python'))
+        target = self.directory / 'nested'
+        with patch.dict(os.environ, {'LEECH_MAX_BYTES': '32'}), patch(
+                'urllib.request.OpenerDirector.open', return_value=self.response(64)):
+            with self.assertRaisesRegex(RuntimeError, 'maximum download size'):
+                d.download('http://example/file', target, 'file', [])
+        self.assertTrue(target.is_dir())
+        self.assertEqual(list(target.iterdir()), [])

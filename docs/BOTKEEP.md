@@ -70,8 +70,8 @@ python3 -m bot.update
 - Database SQLite adalah file lokal (`archive.db`), bukan managed database lain.
 - Checkout/runtime harus writable. Path relatif diselesaikan terhadap root repo,
   sehingga startup, jadwal dan refresh manual selalu menuju file yang sama.
-- Jangan simpan `WORK`, `OUT`/`DUMP`, atau `DB_PATH` dalam direktori yang saling
-  menimpa. `OUT` harus direktori dump khusus.
+- Jangan simpan `WORK`, `DUMP`, atau `DB_PATH` dalam direktori yang saling
+  menimpa. `DUMP` harus direktori dump khusus.
 - Jangan hapus `archive.db`, `work/`, atau `haramain/` saat proses update berjalan.
 - `DB_UPDATE_PRUNE=1` menghapus `work/` dan `haramain/` otomatis **setelah** import
   ter-commit dan terverifikasi. Default mati. Ini hemat ~200 MB untuk storage 1 GB,

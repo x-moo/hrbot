@@ -12,18 +12,18 @@ def utc_now():
 
 
 def as_utc(value):
-    """Legacy import timestamps without offsets are interpreted as UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
+    """Normalize an explicitly timezone-aware timestamp to UTC."""
+    if value.utcoffset() is None:
+        raise ValueError("timestamp must include a timezone")
     return value.astimezone(timezone.utc)
 
 
 def next_daily_run(now, hhmm):
-    """Return the next UTC HH:MM; preserve naive input for legacy callers."""
+    """Return the next UTC HH:MM for a timezone-aware clock."""
     if not isinstance(hhmm, str) or not re.fullmatch(r"[0-9]{2}:[0-9]{2}", hhmm):
         raise ValueError("daily update time must use HH:MM UTC")
     parsed = wall_time.fromisoformat(hhmm)
-    normalized = as_utc(now) if now.tzinfo is not None else now
+    normalized = as_utc(now)
     target = normalized.replace(
         hour=parsed.hour, minute=parsed.minute, second=0, microsecond=0
     )

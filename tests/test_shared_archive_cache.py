@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from archive.import_dump import import_catalog
 from bot import app
-from bot.imaams import ImaamsCatalog, RECITER_BY_ID, migrate_legacy_caches
+from bot.imaams import ImaamsCatalog
 from bot.taraweeh import TaraweehCatalog
 
 
@@ -35,89 +35,21 @@ class SharedArchiveCacheTests(unittest.TestCase):
             imaams_ctor.assert_called_once_with(db_path)
             taraweeh_ctor.assert_called_once_with(db_path)
 
-    def test_legacy_cache_databases_are_migrated_to_archive_database(self):
+    def test_old_cache_files_are_not_imported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            db_path = root / "archive.sqlite3"
-            imaams_old = ImaamsCatalog(
-                root / "imaams-cache.db", fetcher=lambda _: {"files": [{"name": "1.mp3"}]})
-            taraweeh_old = TaraweehCatalog(
-                root / "taraweeh-cache.db", fetcher=lambda _: {"files": [{"name": "2.mp3"}]})
-            imaams_old.metadata("HaramainQuraafi")
-            taraweeh_old.metadata("MakkahTaraweeh14161")
-
-            with patch.object(app, "HERE", root), \
-                    patch.dict(os.environ, {"DB_PATH": str(db_path)}):
-                app.load_env()
-                self.assertEqual(app._catalog_database_path(), db_path)
-
-            imaams_new = ImaamsCatalog(db_path, fetcher=lambda _: self.fail("legacy IMAAMS data not migrated"))
-            taraweeh_new = TaraweehCatalog(db_path, fetcher=lambda _: self.fail("legacy Taraweeh data not migrated"))
-            self.assertEqual(imaams_new.metadata("HaramainQuraafi")["files"], [{"name": "1.mp3"}])
-            self.assertEqual(taraweeh_new.metadata("MakkahTaraweeh14161")["files"], [{"name": "2.mp3"}])
-
-    def test_migration_is_idempotent_and_preserves_existing_destination_rows(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "imaams-cache.db"
             target = root / "archive.sqlite3"
+            source = root / "imaams-cache.db"
             ImaamsCatalog(source, fetcher=lambda _: {"files": [{"name": "old.mp3"}]}).metadata(
                 "HaramainQuraafi")
-            with closing(sqlite3.connect(source)) as db, db:
-                db.execute("INSERT INTO retries VALUES (?, ?)", ("HaramainQuraafi", 300))
-            newer = {"files": [{"name": "new.mp3"}]}
-            ImaamsCatalog(target, fetcher=lambda _: newer).metadata("HaramainQuraafi")
             before = source.read_bytes()
-            sources = [(source, RECITER_BY_ID)]
-
-            self.assertEqual(migrate_legacy_caches(target, sources), {"metadata": 0, "retries": 1})
-            self.assertEqual(migrate_legacy_caches(target, sources), {"metadata": 0, "retries": 0})
+            with patch.object(app, "HERE", root), \
+                    patch.dict(os.environ, {"DB_PATH": str(target)}):
+                self.assertEqual(app._catalog_database_path(), target)
+            fresh = {"files": [{"name": "fresh.mp3"}]}
+            catalog = ImaamsCatalog(target, fetcher=lambda _: fresh)
+            self.assertEqual(catalog.metadata("HaramainQuraafi"), fresh)
             self.assertEqual(source.read_bytes(), before)
-            self.assertEqual(ImaamsCatalog(target).metadata("HaramainQuraafi"), newer)
-
-    def test_migration_skips_invalid_and_unknown_cache_rows(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "imaams-cache.db"
-            target = root / "archive.sqlite3"
-            ImaamsCatalog(source)
-            with closing(sqlite3.connect(source)) as db, db:
-                db.executemany("INSERT INTO metadata VALUES (?, ?, ?)", [
-                    ("HaramainQuraafi", json.dumps({"files": []}), 100),
-                    ("HaramainTurki", "not json", 100),
-                    ("HaramainBurhaji", json.dumps({"files": [], "error": "unavailable"}), 100),
-                    ("HaramainBaUthman", json.dumps({"files": [], "is_dark": True}), 100),
-                    ("HaramainDossary", json.dumps({"files": []}), "not a timestamp"),
-                    ("UnknownItem", json.dumps({"files": []}), 100),
-                ])
-                db.executemany("INSERT INTO retries VALUES (?, ?)", [
-                    ("HaramainQuraafi", 100),
-                    ("HaramainTurki", "not a timestamp"),
-                    ("HaramainBurhaji", float("inf")),
-                    ("UnknownItem", 100),
-                ])
-
-            self.assertEqual(migrate_legacy_caches(target, [(source, RECITER_BY_ID)]),
-                             {"metadata": 1, "retries": 1})
-            with closing(sqlite3.connect(target)) as db:
-                self.assertEqual(db.execute("SELECT identifier FROM metadata").fetchall(),
-                                 [("HaramainQuraafi",)])
-                self.assertEqual(db.execute("SELECT identifier FROM retries").fetchall(),
-                                 [("HaramainQuraafi",)])
-
-    def test_corrupt_legacy_database_does_not_block_other_cache_migration(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            corrupt = root / "broken.db"
-            corrupt.write_bytes(b"not a SQLite database")
-            good = root / "imaams-cache.db"
-            target = root / "archive.sqlite3"
-            ImaamsCatalog(good, fetcher=lambda _: {"files": []}).metadata("HaramainQuraafi")
-
-            self.assertEqual(migrate_legacy_caches(target, [
-                (corrupt, RECITER_BY_ID), (good, RECITER_BY_ID)]),
-                {"metadata": 1, "retries": 0})
-            self.assertEqual(ImaamsCatalog(target).metadata("HaramainQuraafi"), {"files": []})
 
     def test_catalog_initialization_and_writes_wait_for_shared_archive_writer(self):
         payload = {"files": [{"name": "01 fresh.mp3", "source": "original"}]}
@@ -147,6 +79,7 @@ class SharedArchiveCacheTests(unittest.TestCase):
             root = Path(directory)
             dump = root / "dump"
             (dump / "csv").mkdir(parents=True)
+            (dump / "csv" / "videos.csv").write_text("source_post,video_url\n")
             with (dump / "csv" / "catalog.csv").open("w", newline="") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(["year", "kind", "url", "host", "source_post"])
@@ -267,6 +200,7 @@ class SharedArchiveCacheTests(unittest.TestCase):
             db_path = root / "archive.sqlite3"
             dump = root / "dump"
             (dump / "csv").mkdir(parents=True)
+            (dump / "csv" / "videos.csv").write_text("source_post,video_url\n")
             with (dump / "csv" / "catalog.csv").open("w", newline="") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(["year", "kind", "url", "host", "source_post"])
