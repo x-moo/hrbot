@@ -19,8 +19,9 @@
   setiap redirect, DNS pinning untuk link arsip tidak tepercaya.
 - `leech/cli.py`, `session.py`: orkestrasi split/MTProto; lifecycle upload
   diserialisasi dan timeout ambigu tidak dikirim ulang secara buta.
-- `bot/imaams.py` / `imaams_ui.py`: katalog reciter dan cache metadata terpisah
-  dari arsip blog, memakai layanan download yang sama.
+- `bot/imaams.py` / `imaams_ui.py`: katalog reciter dan cache metadata di tabel
+  khusus database arsip, memakai layanan download yang sama. Cache lama dari
+  file terpisah dimigrasikan saat katalog pertama kali dibuka; file asli dipertahankan.
 - `bot/scheduler.py`: state machine jadwal UTC yang dapat di-step tanpa thread
   dalam test; retry terbatas backoff, wait bisa dihentikan.
 - `bot/update.py`: lock lintas proses, deadline keseluruhan, subprocess group,

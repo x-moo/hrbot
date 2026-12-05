@@ -139,13 +139,28 @@ def _invalidate_imaams(chat, message_id):
         return generation
 
 
+def _catalog_database_path():
+    """Share the configured archive database and migrate older cache files."""
+    from config import Settings, load_env
+    from bot.imaams import RECITER_BY_ID, migrate_legacy_caches
+    from bot.taraweeh import TARAWEEH_BY_ID
+
+    load_env(HERE)
+    database = Settings.from_env(root=HERE).db_path
+    migrate_legacy_caches(database, (
+        (HERE / "imaams-cache.db", RECITER_BY_ID),
+        (HERE / "taraweeh-cache.db", TARAWEEH_BY_ID),
+    ))
+    return database
+
+
 def _send_imaams(token, chat, data, edit_of=None, generation=None):
     if generation is not None and _imaams_generation(chat, edit_of) != generation:
         return
     global imaams_catalog
     try:
         if data.startswith("im:r:") and imaams_catalog is None:
-            imaams_catalog = ImaamsCatalog(HERE / "imaams-cache.db")
+            imaams_catalog = ImaamsCatalog(_catalog_database_path())
         rendered = imaams_ui.render(
             data, imaams_catalog, lambda rows: _remember_downloads(rows, chat)
         )
@@ -165,7 +180,7 @@ def _send_taraweeh(token, chat, data, edit_of=None, generation=None):
     global taraweeh_catalog
     try:
         if data.startswith("tw:f:") and taraweeh_catalog is None:
-            taraweeh_catalog = TaraweehCatalog(HERE / "taraweeh-cache.db")
+            taraweeh_catalog = TaraweehCatalog(_catalog_database_path())
         rendered = taraweeh_ui.render(
             data, taraweeh_catalog, lambda rows: _remember_downloads(rows, chat)
         )

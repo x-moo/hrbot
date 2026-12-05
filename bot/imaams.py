@@ -93,14 +93,14 @@ class ArchiveAudioCatalog:
         self.identifiers = frozenset(identifiers)
         self.fetcher = fetcher or _fetch_metadata
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(sqlite3.connect(self.path, timeout=30)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS metadata (identifier TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS retries (identifier TEXT PRIMARY KEY, retry_after REAL NOT NULL)")
 
     def metadata(self, identifier, max_age=_CACHE_TTL):
         if identifier not in self.identifiers:
             raise ValueError("unknown Archive.org item")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(sqlite3.connect(self.path, timeout=30)) as db, db:
             row = db.execute(
                 "SELECT payload, fetched "
                 "FROM metadata WHERE identifier=?", (identifier,)).fetchone()
@@ -119,13 +119,13 @@ class ArchiveAudioCatalog:
             payload = self.fetcher(identifier)
             self._validate_metadata(payload)
         except Exception:
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(sqlite3.connect(self.path, timeout=30)) as db, db:
                 db.execute("INSERT OR REPLACE INTO retries VALUES (?, ?)",
                            (identifier, time.time() + _RETRY_COOLDOWN))
             if row:
                 return cached
             raise
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(sqlite3.connect(self.path, timeout=30)) as db, db:
             db.execute("INSERT OR REPLACE INTO metadata VALUES (?, ?, ?)",
                        (identifier, json.dumps(payload, ensure_ascii=False), now))
             db.execute("DELETE FROM retries WHERE identifier=?", (identifier,))
@@ -161,7 +161,7 @@ class ArchiveAudioCatalog:
         """Return cached audio metadata only when its age is within max_age."""
         if identifier not in self.identifiers:
             raise ValueError("unknown Archive.org item")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(sqlite3.connect(self.path, timeout=30)) as db, db:
             row = db.execute(
                 "SELECT payload, fetched "
                 "FROM metadata WHERE identifier=?", (identifier,)).fetchone()
@@ -206,6 +206,70 @@ class ArchiveAudioCatalog:
                 number = int(match.group()) if match and len(match.group()) <= 9 else math.inf
             return number, item["name"]
         return sorted(files, key=order)
+
+
+def migrate_legacy_caches(database, sources):
+    """Copy allowlisted cache rows from legacy DBs into the shared archive DB.
+
+    `sources` contains `(path, identifiers)` pairs. Existing destination rows win,
+    so a cache already refreshed in the shared DB is never replaced by older data.
+    Legacy cache files are intentionally left untouched as a rollback copy.
+    """
+    target = Path(database).resolve()
+    legacy = []
+    for path, identifiers in sources:
+        source = Path(path)
+        if source.is_file() and source.resolve() != target:
+            legacy.append((source, frozenset(identifiers)))
+    if not legacy:
+        return {"metadata": 0, "retries": 0}
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    copied = {"metadata": 0, "retries": 0}
+    with closing(sqlite3.connect(target, timeout=30)) as destination, destination:
+        destination.execute("CREATE TABLE IF NOT EXISTS metadata (identifier TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched INTEGER NOT NULL)")
+        destination.execute("CREATE TABLE IF NOT EXISTS retries (identifier TEXT PRIMARY KEY, retry_after REAL NOT NULL)")
+        for source, allowed in legacy:
+            try:
+                with closing(sqlite3.connect(source, timeout=10)) as old:
+                    tables = {row[0] for row in old.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'")}
+                    if "metadata" in tables:
+                        rows = old.execute("SELECT identifier, payload, fetched FROM metadata").fetchall()
+                        valid = []
+                        for identifier, payload, fetched in rows:
+                            if identifier not in allowed:
+                                continue
+                            try:
+                                ArchiveAudioCatalog._validate_metadata(json.loads(payload))
+                                fetched = float(fetched)
+                                if not math.isfinite(fetched):
+                                    continue
+                            except (ValueError, TypeError, RuntimeError, json.JSONDecodeError, OverflowError):
+                                continue
+                            valid.append((identifier, payload, fetched))
+                        before = destination.total_changes
+                        destination.executemany(
+                            "INSERT OR IGNORE INTO metadata VALUES (?, ?, ?)", valid)
+                        copied["metadata"] += destination.total_changes - before
+                    if "retries" in tables:
+                        rows = old.execute("SELECT identifier, retry_after FROM retries").fetchall()
+                        valid = []
+                        for identifier, retry_after in rows:
+                            try:
+                                retry_after = float(retry_after)
+                                if identifier in allowed and math.isfinite(retry_after):
+                                    valid.append((identifier, retry_after))
+                            except (TypeError, ValueError, OverflowError):
+                                continue
+                        before = destination.total_changes
+                        destination.executemany(
+                            "INSERT OR IGNORE INTO retries VALUES (?, ?)", valid)
+                        copied["retries"] += destination.total_changes - before
+            except (OSError, sqlite3.Error):
+                # A corrupt/obsolete auxiliary cache must not block bot startup.
+                continue
+    return copied
 
 
 class ImaamsCatalog(ArchiveAudioCatalog):

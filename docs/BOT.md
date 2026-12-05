@@ -117,9 +117,9 @@ antrean, batas, dan konfigurasi MTProto yang sama dengan unduhan dari hasil
 arsip blog (lihat bagian berikut). Membuka katalog atau tautan asli tidak
 memerlukan konfigurasi MTProto.
 
-Katalog ini terpisah dari posting blog dan `archive.db`: daftar imam
-tersimpan di `bot/imaams.py`, layar di `bot/imaams_ui.py`, dan metadata
-file di `imaams-cache.db` pada root repository. Tidak perlu API key.
+Katalog ini terpisah dari posting blog, tetapi metadata disimpan dalam tabel khusus
+pada `archive.db`. Daftar imam tersimpan di `bot/imaams.py`, layar di
+`bot/imaams_ui.py`; tidak perlu API key.
 Metadata diperbarui sesuai kebutuhan melalui public Metadata API Archive.org;
 cache segar berlaku enam jam. Saat jaringan bermasalah, metadata lama yang
 sudah tersimpan tetap dapat dipakai. Worker metadata terpisah dari polling
@@ -146,9 +146,9 @@ lama, di [katalog Taraweeh](<../bot/taraweeh.py>). Penambahan tahun setelah 1447
 memerlukan pembaruan daftar kurasi tersebut.
 
 Judul, nama file, dan jumlah audio mengikuti metadata Archive.org; sebagian
-koleksi lama juga memuat doa. Katalog ini terpisah dari posting harian dan
-`archive.db`. Metadata tersimpan di `taraweeh-cache.db` pada root repository:
-cache segar berlaku enam jam, dan cache lama tetap dipakai bila jaringan gagal.
+koleksi lama juga memuat doa. Katalog ini tetap terpisah dari posting harian;
+metadata tersimpan di tabel khusus `archive.db`, dengan cache segar enam jam
+dan fallback ke cache lama saat jaringan gagal.
 Taraweeh dan IMAAMS berbagi worker metadata dengan antrean terbatas, terpisah
 dari polling dan unduhan. Respons lama diabaikan setelah berpindah layar.
 Kegagalan tanpa cache menampilkan **🔄 Coba lagi** ke halaman audio yang sama.

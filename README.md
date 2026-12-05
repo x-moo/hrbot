@@ -89,8 +89,10 @@ See [Botkeep deployment](docs/BOTKEEP.md) and [architecture](docs/ARCHITECTURE.m
 Use `/imaams` to browse the dedicated Quran recitation catalog: imam → paged
 audio tracks. Open the original on Archive.org or tap **Download** to receive
 the selected track in the same Telegram chat. `/imaams` is in Telegram's
-command menu, not the `/start` screen. Metadata is cached separately in
-`imaams-cache.db`; no Archive.org API key or new environment variable is needed.
+command menu, not the `/start` screen. Metadata is cached in dedicated tables inside
+`archive.db` (or the configured `DB_PATH`); no Archive.org API key or new environment
+variable is needed. Existing `imaams-cache.db` and `taraweeh-cache.db` data is migrated
+on first catalog use; the old files are retained for rollback.
 See [the bot guide](docs/BOT.md#quran-recitations-imaams) for cache and navigation details.
 
 ## Taraweeh archives
@@ -105,7 +107,7 @@ legacy collections can include extra recordings such as Dua E Qunoot.
 
 Audio pages have five tracks with original links and **Download** buttons using
 the existing download queue. Metadata is loaded on demand in a bounded worker and
-cached for six hours in `taraweeh-cache.db`; cached data remains usable during
+cached for six hours in dedicated tables inside `archive.db`; cached data remains usable during
 Archive.org outages. No additional configuration or API key is needed.
 See [the bot guide](docs/BOT.md#taraweeh--taraweeh) for navigation details.
 
