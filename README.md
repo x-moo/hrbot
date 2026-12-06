@@ -84,6 +84,20 @@ successful commit.
 Manual refresh uses `python3 -m bot.update` with the same cross-process lock.
 See [Botkeep deployment](docs/BOTKEEP.md) and [architecture](docs/ARCHITECTURE.md).
 
+`/latest`, `/date`, and the year/month browser use the complete Gregorian
+recording date in a post's slug when available, not Blogger's publication
+month in the URL path. An invalid complete date leaves the day unknown; posts
+without a recognized complete date retain their available URL/slug fields.
+After a date-parser change, reimport an existing dump to rebuild stored dates:
+
+```bash
+python3 -m archive.import_dump --dump haramain --db archive.db
+```
+
+Use your configured `DUMP` and `DB_PATH` paths if different, and do not run this
+alongside a scheduled/manual refresh. A full `python3 -m bot.update` also
+rebuilds the dates while refreshing the sources.
+
 ## Quran reciters
 
 Use `/imaams` to browse the dedicated Quran recitation catalog: imam → paged

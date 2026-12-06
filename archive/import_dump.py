@@ -23,18 +23,37 @@ from contextlib import closing
 from pathlib import Path
 
 YMD_RE = re.compile(r"/(\d{4})/(\d{2})/([^/]+?)\.html?$")
+MONTHS = {name: number for number, name in enumerate(
+    "january february march april may june july august september october "
+    "november december".split(), 1
+)}
+RECORDING_DATE_RE = re.compile(
+    r"(?:^|-)(\d{1,2})(?:st|nd|rd|th)?-(" + "|".join(MONTHS)
+    + r")-((?:19|20)\d{2})(?=[_-]|$)", re.I | re.ASCII
+)
 
 
 def parse_post(post_url):
     """Post URL -> (year, month, day, slug); all None/'' if no match.
 
-    'day' is the numeric day found in the post slug (e.g. 'madeenah-isha-
-    18th-october-2026' -> 18); None when the slug carries no number.
+    Prefer the complete Gregorian recording date in the slug: Blogger's
+    year/month path can instead describe a later publication date.
     """
     m = YMD_RE.search(post_url)
     if not m:
         return None, None, None, ""
     slug = m.group(3)
+    recorded = RECORDING_DATE_RE.search(slug)
+    if recorded:
+        try:
+            date = datetime.date(int(recorded.group(3)),
+                                 MONTHS[recorded.group(2).lower()],
+                                 int(recorded.group(1)))
+        except ValueError:
+            # Do not turn an invalid date or an unrelated Hijri day into a
+            # plausible Gregorian recording date.
+            return int(m.group(1)), int(m.group(2)), None, slug
+        return date.year, date.month, date.day, slug
     dm = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", slug)
     day = int(dm.group(1)) if dm else None
     return int(m.group(1)), int(m.group(2)), day, slug
